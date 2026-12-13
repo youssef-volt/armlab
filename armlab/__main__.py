@@ -1,0 +1,100 @@
+"""Command line: solve a pose, check a joint vector, or re-run the measurements."""
+import argparse
+import json
+import os
+import sys
+
+import numpy as np
+
+from . import bench, ik, robot as rb
+
+
+def _pose(x, y, z, yaw, pitch, roll):
+    T = np.eye(4)
+    T[:3, :3] = rb.rz(np.radians(yaw))[:3, :3] @ rb.ry(np.radians(pitch))[:3, :3] @ \
+        rb.rz(np.radians(roll))[:3, :3]
+    T[:3, 3] = [x, y, z]
+    return T
+
+
+def cmd_fk(args):
+    q = np.array(args.q, dtype=float)
+    T = rb.forward(q)
+    print("tool position  x=%.6f  y=%.6f  z=%.6f" % tuple(T[:3, 3]))
+    print("tool rotation")
+    for row in T[:3, :3]:
+        print("   " + "  ".join("%+.4f" % v for v in row))
+    print("manipulability %.6f" % rb.manipulability(q))
+    print("inside joint limits:", rb.in_limits(q))
+
+
+def cmd_solve(args):
+    T = _pose(args.x, args.y, args.z, args.yaw, args.pitch, args.roll)
+    sols = ik.analytic(T)
+    print("closed-form solutions: %d" % len(sols))
+    for k, s in enumerate(sols):
+        dp, dr = rb.pose_error(T, rb.forward(s))
+        inside = rb.in_limits(s)
+        print("  [%d] %s  %s   pos err %.2e m" % (
+            k, "  ".join("%+7.3f" % v for v in s), "ok " if inside else "OUT", dp))
+    r = ik.solve(T, seed=np.array(args.seed, dtype=float) if args.seed else None)
+    print("\nchosen (%s): %s" % (r["solver"], "  ".join("%+7.3f" % v for v in r["q"])))
+    print("position error %.2e m, orientation error %.2e deg" % (
+        r["pos_err"], np.degrees(r["rot_err"])))
+    if args.json:
+        print(json.dumps({"q": r["q"].tolist(), "solver": r["solver"],
+                          "pos_err": r["pos_err"], "rot_err": r["rot_err"],
+                          "solutions": len(sols)}, indent=1))
+
+
+def cmd_bench(args):
+    b = bench.run(full=not args.quick)
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if not args.quick:
+        with open(os.path.join(root, "results", "bench.json"), "w") as fh:
+            json.dump(b, fh, indent=1)
+        with open(os.path.join(root, "results", "bench.md"), "w") as fh:
+            fh.write(bench.to_markdown(b))
+    print(bench.to_markdown(b))
+
+
+def cmd_reach(args):
+    r = bench.reachability(nx=args.n, nz=max(11, args.n // 2))
+    print("reachable fraction of the %.2f x %.2f m slice: %.1f%%" % (
+        max(r["x"]) - min(r["x"]), max(r["z"]) - min(r["z"]), 100 * r["fraction"]))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="armlab", description="6R arm kinematics, measured.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    f = sub.add_parser("fk", help="forward kinematics for a joint vector")
+    f.add_argument("q", type=float, nargs=6, metavar="q")
+    f.set_defaults(func=cmd_fk)
+
+    s = sub.add_parser("solve", help="inverse kinematics for a tool pose")
+    s.add_argument("x", type=float)
+    s.add_argument("y", type=float)
+    s.add_argument("z", type=float)
+    s.add_argument("--yaw", type=float, default=0.0, help="degrees, about z")
+    s.add_argument("--pitch", type=float, default=0.0, help="degrees, about y")
+    s.add_argument("--roll", type=float, default=0.0, help="degrees, about x")
+    s.add_argument("--seed", type=float, nargs=6, metavar="q", help="preferred branch")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_solve)
+
+    b = sub.add_parser("bench", help="re-run the measurements and write results/")
+    b.add_argument("--quick", action="store_true")
+    b.set_defaults(func=cmd_bench)
+
+    r = sub.add_parser("reach", help="how much of a vertical slice is reachable")
+    r.add_argument("--n", type=int, default=41)
+    r.set_defaults(func=cmd_reach)
+
+    args = p.parse_args(argv)
+    args.func(args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

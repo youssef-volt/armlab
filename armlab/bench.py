@@ -1,0 +1,260 @@
+"""Measure the solver instead of asserting it.
+
+Every number in the README comes from here, and every one of them has a ground truth behind
+it: joint angles are drawn inside the limits, forward kinematics turns them into a pose, and
+the solver is asked to get back. Nothing is compared against its own derivation.
+
+  roundtrip     pose from a known q, solved back, compared with that q
+  numeric       the same poses through damped least squares from a fixed seed
+  seeds         numeric success against how good the starting guess is
+  reachability  which targets in a vertical slice a limited-joint arm can actually reach
+  singularity   manipulability along a straight path, and what the numeric solver does there
+  timing        closed form against iterations, on the same machine, in the same run
+"""
+import json
+import time
+
+import numpy as np
+
+from . import ik, robot as rb
+
+
+def _pct(a, p):
+    return float(np.percentile(a, p)) if len(a) else float("nan")
+
+
+def roundtrip(n=2000, seed=0, margin=0.05):
+    rng = np.random.default_rng(seed)
+    pos_err, rot_err, joint_err, counts, found = [], [], [], [], 0
+    for _ in range(n):
+        q = rb.random_config(rng, margin=margin)
+        T = rb.forward(q)
+        sols = ik.analytic(T)
+        counts.append(len(sols))
+        sols = [s for s in sols if rb.in_limits(s)]
+        if not sols:
+            continue
+        found += 1
+        gaps = [float(np.abs(ik.wrap(s - q)).max()) for s in sols]
+        joint_err.append(min(gaps))
+        best = sols[int(np.argmin(gaps))]
+        dp, dr = rb.pose_error(T, rb.forward(best))
+        pos_err.append(dp)
+        rot_err.append(dr)
+    pos_err = np.array(pos_err)
+    rot_err = np.array(rot_err)
+    joint_err = np.array(joint_err)
+    return {
+        "poses": n,
+        "solved_within_limits": found,
+        "rate_within_limits": round(found / n, 4),
+        "solutions_per_pose_mean": round(float(np.mean(counts)), 3),
+        "solutions_histogram": dict((str(k), int(v)) for k, v in
+                                    zip(*np.unique(counts, return_counts=True))),
+        "pos_err_median_m": float(np.median(pos_err)),
+        "pos_err_p99_m": _pct(pos_err, 99),
+        "pos_err_max_m": float(pos_err.max()),
+        "rot_err_median_deg": float(np.degrees(np.median(rot_err))),
+        "rot_err_max_deg": float(np.degrees(rot_err.max())),
+        "joint_err_median_deg": float(np.degrees(np.median(joint_err))),
+        "joint_err_p99_deg": float(np.degrees(np.percentile(joint_err, 99))),
+        "joint_recovered": int(sum(1 for e in joint_err if e < 1e-6)),
+        "joint_recovered_rate": round(sum(1 for e in joint_err if e < 1e-6) / max(len(joint_err), 1), 4),
+        "pos_err_sample": pos_err[:400].tolist(),
+    }
+
+
+def numeric(n=1000, seed=0, margin=0.05, start="zeros"):
+    rng = np.random.default_rng(seed + 7)
+    iters, pos_err, rot_err, reasons = [], [], [], {}
+    ok = 0
+    t0 = time.perf_counter()
+    for _ in range(n):
+        q = rb.random_config(rng, margin=margin)
+        T = rb.forward(q)
+        if start == "zeros":
+            s0 = np.zeros(6)
+        elif start == "random":
+            s0 = rb.random_config(rng)
+        else:
+            s0 = rb.clip(q + rng.normal(0, start, 6))
+        r = ik.solve_numeric(T, s0)
+        reasons[r["reason"]] = reasons.get(r["reason"], 0) + 1
+        if r["ok"]:
+            ok += 1
+            iters.append(r["iterations"])
+            pos_err.append(r["pos_err"])
+            rot_err.append(r["rot_err"])
+    dt = time.perf_counter() - t0
+    return {
+        "poses": n, "start": start, "success": ok, "rate": round(ok / n, 4),
+        "iterations_median": float(np.median(iters)) if iters else None,
+        "iterations_p99": _pct(iters, 99) if iters else None,
+        "iterations_histogram": dict((str(k), int(v)) for k, v in
+                                     zip(*np.unique(iters, return_counts=True))) if iters else {},
+        "pos_err_median_m": float(np.median(pos_err)) if pos_err else None,
+        "rot_err_median_deg": float(np.degrees(np.median(rot_err))) if rot_err else None,
+        "reasons": reasons,
+        "ms_per_solve": round(1000 * dt / n, 3),
+    }
+
+
+def numeric_multistart(n=400, seed=0, restarts=4, margin=0.05):
+    """The same numeric solver, restarted from a few random seeds and keeping the best."""
+    rng = np.random.default_rng(seed + 23)
+    ok = 0
+    iters = []
+    for _ in range(n):
+        q = rb.random_config(rng, margin=margin)
+        T = rb.forward(q)
+        best = None
+        for k in range(restarts):
+            s0 = np.zeros(6) if k == 0 else rb.random_config(rng)
+            r = ik.solve_numeric(T, s0)
+            if r["ok"]:
+                best = r
+                break
+            if best is None or (r["pos_err"] + r["rot_err"]) < (best["pos_err"] + best["rot_err"]):
+                best = r
+        if best and best["ok"]:
+            ok += 1
+            iters.append(best["iterations"])
+    return {"poses": n, "restarts": restarts, "rate": round(ok / n, 4),
+            "iterations_median": float(np.median(iters)) if iters else None}
+
+
+def seeds(n=400, seed=0):
+    rng = np.random.default_rng(seed + 11)
+    out = []
+    for label, spread in (("exact", None), ("near 0.1 rad", 0.1), ("near 0.5 rad", 0.5),
+                          ("near 1.0 rad", 1.0), ("zeros", "zeros"), ("random", "random")):
+        ok = 0
+        iters = []
+        for _ in range(n):
+            q = rb.random_config(rng, margin=0.05)
+            T = rb.forward(q)
+            if spread is None:
+                s0 = q.copy()
+            elif spread == "zeros":
+                s0 = np.zeros(6)
+            elif spread == "random":
+                s0 = rb.random_config(rng)
+            else:
+                s0 = rb.clip(q + rng.normal(0, spread, 6))
+            r = ik.solve_numeric(T, s0)
+            if r["ok"]:
+                ok += 1
+                iters.append(r["iterations"])
+        out.append({"start": label, "rate": round(ok / n, 4),
+                    "iterations_median": float(np.median(iters)) if iters else None})
+    return out
+
+
+def reachability(nx=61, nz=41, x_range=(-0.75, 0.75), z_range=(-0.15, 0.95)):
+    """A vertical slice at y=0 with the tool pointing straight down, solved exactly."""
+    down = np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
+    xs = np.linspace(x_range[0], x_range[1], nx)
+    zs = np.linspace(z_range[0], z_range[1], nz)
+    reach = np.zeros((nz, nx))
+    for j, z in enumerate(zs):
+        for i, x in enumerate(xs):
+            T = np.eye(4)
+            T[:3, :3] = down
+            T[:3, 3] = [x, 0.0, z]
+            sols = [s for s in ik.analytic(T) if rb.in_limits(s)]
+            reach[j, i] = 1.0 if sols else 0.0
+    return {"x": xs.tolist(), "z": zs.tolist(), "reachable": reach.tolist(),
+            "orientation": "tool pointing straight down", "fraction": round(float(reach.mean()), 4)}
+
+
+def singularity(n=160):
+    """Move the tool along a straight joint path through a stretched-out configuration."""
+    q_start = np.array([0.0, 0.15, -0.10, 0.0, 0.0, 0.0])
+    q_end = np.array([0.9, 1.05, -0.55, 0.6, 0.5, 0.2])
+    path, w, iters = [], [], []
+    for k in range(n):
+        s = k / (n - 1.0)
+        q = (1 - s) * q_start + s * q_end
+        T = rb.forward(q)
+        path.append([float(v) for v in T[:3, 3]])
+        w.append(rb.manipulability(q))
+        iters.append(ik.solve_numeric(T, np.zeros(6))["iterations"])
+    return {"tool_path": path, "manipulability": w, "iterations": iters}
+
+
+def timing(n=300, seed=3):
+    rng = np.random.default_rng(seed)
+    poses = [rb.forward(rb.random_config(rng, margin=0.05)) for _ in range(n)]
+    t0 = time.perf_counter()
+    for T in poses:
+        ik.analytic(T)
+    analytic_ms = 1000 * (time.perf_counter() - t0) / n
+    t0 = time.perf_counter()
+    for T in poses:
+        ik.solve_numeric(T, np.zeros(6))
+    numeric_ms = 1000 * (time.perf_counter() - t0) / n
+    return {"closed_form_ms": round(analytic_ms, 3), "numeric_ms": round(numeric_ms, 3),
+            "speedup": round(numeric_ms / analytic_ms, 1) if analytic_ms else None}
+
+
+def run(full=True):
+    return {
+        "roundtrip": roundtrip(n=2000 if full else 200),
+        "numeric": numeric(n=1000 if full else 100),
+        "seeds": seeds(n=400 if full else 40),
+        "numeric_multistart": numeric_multistart(n=300 if full else 40),
+        "reachability": reachability(nx=61 if full else 21, nz=41 if full else 15),
+        "singularity": singularity(n=160 if full else 40),
+        "timing": timing(n=300 if full else 40),
+        "geometry": {"L1": rb.L1, "L2": rb.L2, "L3": rb.L3, "L6": rb.L6,
+                     "limits_deg": np.degrees(rb.LIMITS).round(1).tolist()},
+    }
+
+
+def to_markdown(b):
+    r, nu, t = b["roundtrip"], b["numeric"], b["timing"]
+    lines = [
+        "# Benchmark", "",
+        "| measure | value |", "| --- | --- |",
+        "| poses tested | %d |" % r["poses"],
+        "| solved inside joint limits | %d (%.1f%%) |" % (
+            r["solved_within_limits"], 100 * r["rate_within_limits"]),
+        "| closed-form solutions per pose | %.1f |" % r["solutions_per_pose_mean"],
+        "| position error, median | %.2e m |" % r["pos_err_median_m"],
+        "| position error, max | %.2e m |" % r["pos_err_max_m"],
+        "| orientation error, max | %.2e deg |" % r["rot_err_max_deg"],
+        "| joint vector recovered exactly | %d of %d (%.1f%%) |" % (
+            r["joint_recovered"], r["poses"], 100 * r["joint_recovered_rate"]),
+        "| joint error where not exact, p99 | %.2e deg |" % r["joint_err_p99_deg"],
+        "| numeric IK success from zeros | %.1f%% |" % (100 * nu["rate"]),
+        "| numeric IK success with %d restarts | %.1f%% |" % (
+            b["numeric_multistart"]["restarts"], 100 * b["numeric_multistart"]["rate"]),
+        "| numeric iterations, median | %s |" % nu["iterations_median"],
+        "| closed form per solve | %.3f ms |" % t["closed_form_ms"],
+        "| numeric per solve | %.3f ms |" % t["numeric_ms"],
+        "| reachable slice | %.1f%% of the window |" % (100 * b["reachability"]["fraction"]),
+        "", "## Numeric solver outcomes", "",
+        "| reason | count |", "| --- | --- |",
+    ]
+    for k, v in sorted(nu["reasons"].items(), key=lambda kv: -kv[1]):
+        lines.append("| %s | %d |" % (k, v))
+    lines += ["", "## Start guess", "", "| start | success | iterations (median) |",
+              "| --- | --- | --- |"]
+    for s in b["seeds"]:
+        lines.append("| %s | %.1f%% | %s |" % (s["start"], 100 * s["rate"], s["iterations_median"]))
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    b = run()
+    with open(os.path.join(root, "results", "bench.json"), "w") as fh:
+        json.dump(b, fh, indent=1)
+    with open(os.path.join(root, "results", "bench.md"), "w") as fh:
+        fh.write(to_markdown(b))
+    print(to_markdown(b))
+
+
+if __name__ == "__main__":
+    main()
