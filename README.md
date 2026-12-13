@@ -1,0 +1,191 @@
+# armlab
+
+<p align="center">
+  <img src="docs/hero.svg" alt="armlab: a six-axis arm with a spherical wrist, solved in closed form and checked against forward kinematics" width="100%">
+</p>
+
+<p align="center">
+  <a href="demo/index.html"><b>Interactive demo</b></a> &nbsp;·&nbsp;
+  <a href="results/bench.md"><b>Full benchmark</b></a> &nbsp;·&nbsp;
+  <a href="#method"><b>Method</b></a> &nbsp;·&nbsp;
+  <a href="#limits"><b>Limits</b></a> &nbsp;·&nbsp;
+  <a href="#reproduce-it"><b>Reproduce it</b></a>
+</p>
+
+<p align="center">
+  <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
+  <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
+  <img alt="tests" src="https://img.shields.io/badge/tests-8%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
+  <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
+</p>
+
+A six-axis arm with a spherical wrist, its forward and inverse kinematics, and a benchmark that
+says how wrong the answer is instead of how good the method is. The closed form is checked against
+the arm itself: joints inside the limits, forward kinematics to a pose, solver asked to get back,
+and the pose it returns compared with the pose it was given.
+
+Two things it does not do. It does not simulate dynamics, and it is not a model of a specific
+commercial arm. It is the standard 6R geometry with link lengths in the range of a small industrial
+machine.
+
+## What it measures
+
+| measure | value |
+| --- | --- |
+| poses solved inside the joint limits | **2,000 of 2,000** |
+| closed-form solutions per pose | 8.0 |
+| position error, median | **1.1e-16 m** |
+| position error, worst | 5.5e-16 m |
+| orientation error, worst | 3.0e-11 deg |
+| joint vector recovered exactly (to 1e-6 rad) | 2,000 of 2,000 |
+| numeric IK success from a zero seed | 56.2% |
+| numeric IK success with 4 restarts | 76.7% |
+| closed form per solve | 0.18 ms |
+| damped least squares per solve | 6.27 ms |
+| reachable share of a 1.5 x 1.1 m vertical slice | 32.5% |
+
+The closed form lands on the joints that made the pose, so the error is machine precision and the
+number is boring on purpose: it is the control that says the geometry, the branch selection and the
+limit handling are right. The interesting numbers are the two next to it. A from-scratch numeric
+solver, seeded at zero, fails nearly half the time on the same poses, and four restarts only get it
+to 76.7%. That is what the closed form buys, measured rather than asserted.
+
+## The demo
+
+`demo/index.html` is one self-contained page with no build step and no network calls. Drag the
+target, or tick the sweep box and watch the arm follow the solver around the base. Every joint
+vector on the page is an exact solution for the target, and the error printed under the arm is the
+forward-kinematics check of that solution, computed in the browser.
+
+<p align="center">
+  <a href="demo/index.html"><img src="results/demo_screenshot.png" alt="armlab demo page: target sliders, the arm drawn in axonometric view, joint angles and the measured error" width="760"></a>
+</p>
+
+<p align="center">
+  <img src="results/arm_anim.gif" alt="the arm driven by the closed-form solver through a ring of eight targets, tool error printed per frame" width="420">
+  <br>
+  <sub>Eight targets, solved in sequence, the arm interpolating between the chosen branches. The error
+  printed each frame is the forward-kinematics check, and it stays at machine precision.</sub>
+</p>
+
+## What the arm looks like
+
+<p align="center">
+  <img src="results/arm_poses.png" alt="the arm in three configurations: reaching forward and down, elbow folded with the wrist rolled, reaching up and back" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/pipeline.svg" alt="pipeline: tool pose, closed-form solver, joint limits, nearest branch, forward-kinematics check; the numeric solver runs the same poses for comparison" width="100%">
+</p>
+
+## Where it cannot go
+
+<p align="center">
+  <img src="results/reachability.png" alt="reachable targets in a vertical slice with the tool pointing straight down, about a third of the window" width="620">
+</p>
+
+The slice is 1.5 m wide and 1.1 m tall at y = 0, with the tool pointing straight down. Only 32.5% of
+it can be reached: the dashed circle is the geometric outer reach, and everything between it and the
+reachable band is lost to the joint limits, mostly the elbow. A planner that treats "inside the
+circle" as "reachable" will spend a lot of time failing.
+
+<p align="center">
+  <img src="results/roundtrip.png" alt="left: position error histogram at machine precision; right: numeric IK success against the quality of the starting guess" width="100%">
+</p>
+
+<p align="center">
+  <img src="results/singularity.png" alt="manipulability along a path with the numeric iteration count on a second axis" width="720">
+</p>
+
+The numeric solver's failures are not random: they cluster where the arm loses authority. Along a
+path that passes through a stretched configuration the manipulability dips and the iteration count
+climbs at the same step. The start-guess panel is the same story from the other side: give it a seed
+within 0.1 rad of the answer and it converges 96.5% of the time, give it zeros and it manages 56.2%.
+
+## Method
+
+**Forward kinematics, twice.** `robot.forward` multiplies the frame chain: base rotation, 120 mm
+lift, shoulder, 300 mm upper arm, elbow, 260 mm forearm, then a three-roll wrist and 80 mm to the
+flange. `robot.screw_forward` computes the same pose as a product of exponentials about the joint
+axes read off the home configuration. They are written from different formulas, and they agree to
+3.3e-16 across 200 random joint vectors. That agreement is what lets the rest of the numbers be
+trusted: a sign error in the chain would break it.
+
+**Inverse kinematics, closed form.** The wrist axes meet at a point, so the wrist centre
+`p_w = p - L6 * R z` fixes the first three joints with plane geometry:
+
+```
+r  = ±hypot(p_wx, p_wy)                 two base branches
+v  = L1 - p_wz
+c3 = (r² + v² - L2² - L3²) / (2 L2 L3)  two elbow branches, or none when |c3| > 1
+q2 = atan2(v, r) - atan2(L3 sin q3, L2 + L3 cos q3)
+```
+
+The wrist is then a ZYZ decomposition of `R03ᵀ R`, which gives two more branches, so at most eight
+exact solutions per pose. `ik.analytic` returns all of them, `ik.solve` drops the ones outside the
+joint limits and picks the one nearest a seed. When nothing survives the limits it says so and hands
+over to the numeric solver.
+
+**Inverse kinematics, numeric.** Damped least squares on the geometric Jacobian with a backtracking
+line search and joint-limit clipping. It exists to be compared against, not to be the answer.
+
+**Parity.** The demo's JavaScript is a port of the same algebra, and `tools/parity_check.py` runs it
+under node on 41 poses and compares the whole solution set with Python's: worst joint difference
+7.5e-13 rad, worst position error 3.2e-16 m, and the same refusals. Without that check the page would
+be a drawing of a robot.
+
+## Limits
+
+- **Geometry, not hardware.** Link lengths are round numbers in the range of a small industrial arm.
+  Nothing here was measured from a real machine, and the closed form depends on the spherical wrist:
+  an arm with an offset wrist (a UR5, say) needs a different derivation.
+- **No dynamics.** No masses, inertias, torques, velocities or accelerations. A joint vector that
+  satisfies the limits can still be impossible to move through at speed.
+- **No collision.** The arm is a chain of segments and the world is empty.
+- **Box limits.** Real limits are not independent boxes; they are coupled by cable routing and
+  self-collision.
+- **The reachability slice is a slice.** One orientation, one plane. A different tool orientation
+  gives a different map.
+- **Timing is one machine, one run.** The closed-form figure is per solve of all eight branches; the
+  numeric figure includes the line search. The ratio is what matters, not the absolute numbers.
+- **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
+  not about damped least squares in general. That is why the restarts column is there.
+
+## Reproduce it
+
+```bash
+python3 -m armlab bench          # every number above, writes results/bench.json and bench.md
+python3 -m armlab solve 0.30 0.0 0.45 --pitch -70 --yaw 200
+python3 -m armlab fk 0 0.4 -0.9 0 0.6 0
+python3 -m armlab reach --n 61
+python3 tests/test_armlab.py     # 8 tests, no pytest needed
+python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
+python3 tools/make_figures.py    # rebuild every figure and the animation from results/
+python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
+```
+
+The benchmark takes about 25 seconds and needs numpy and matplotlib, nothing else.
+
+## Layout
+
+```
+armlab/robot.py            geometry, forward kinematics twice, Jacobian, joint limits
+armlab/ik.py               closed form (8 branches), damped least squares, branch choice
+armlab/bench.py            the measurements: round trip, seeds, reachability, singularity, timing
+armlab/__main__.py         CLI: fk, solve, bench, reach
+demo/engine.js             the same kinematics in JavaScript, used by the page
+demo/index.html            the interactive page, no build step
+results/bench.json         every number in this README, with the poses behind it
+results/bench.md           the same, as tables
+results/*.png, *.gif       figures and the animation, all regenerated from bench.json
+docs/                      hand-drawn diagrams for this README
+tests/test_armlab.py       runs without pytest
+tools/                     figure, animation, demo and screenshot generators, parity check
+```
+
+## Licence
+
+Code licence: not chosen yet. Until one is added, the code is not licensed for reuse. Nothing in
+this repository is derived from third-party data or code: the geometry is textbook, the numbers are
+produced by the code in it.
