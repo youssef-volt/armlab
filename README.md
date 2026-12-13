@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-8%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-12%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -135,13 +135,49 @@ under node on 41 poses and compares the whole solution set with Python's: worst 
 7.5e-13 rad, worst position error 3.2e-16 m, and the same refusals. Without that check the page would
 be a drawing of a robot.
 
+## How long a move takes
+
+A joint vector that satisfies the position limits is a pose, not a move. `armlab/timing.py` turns a
+rest-to-rest joint move into a trapezoidal profile on the path parameter, with a speed and an
+acceleration limit on every joint:
+
+```bash
+python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1
+```
+
+```
+move        +0.000  +0.300  -0.400  +0.000  +0.500  +0.000 -> +1.200  -0.500  +0.900  +0.600  -0.300  +1.100
+duration    0.767 s
+set by      joint 1, the tightest of the six
+
+joint   peak speed   limit   headroom
+  1        2.000    2.000       0.0%
+  2        1.333    2.000      33.3%
+  3        2.167    2.500      13.3%
+  4        1.000    3.000      66.7%
+  5        1.333    3.000      55.6%
+  6        1.833    3.000      38.9%
+```
+
+<p align="center">
+  <img src="results/time_scaling.png" alt="left: the trapezoidal path parameter and its derivative; right: the six joint speeds against their limits" width="760">
+</p>
+
+Because the path is a straight line in joint space, each joint's speed is its travel times the path
+speed, so the tightest joint sets the pace for all six: here the base joint uses its whole 2 rad/s
+while the wrist has a third of its limit left. That is a property of the straight-line path, not of
+the arm. A move too short to reach the limit is triangular and reports the lower peak speed rather
+than pretending it hit the limit. `tests/test_armlab.py` checks the duration against the closed-form
+trapezoid and that no sampled joint speed exceeds its limit.
+
 ## Limits
 
 - **Geometry, not hardware.** Link lengths are round numbers in the range of a small industrial arm.
   Nothing here was measured from a real machine, and the closed form depends on the spherical wrist:
   an arm with an offset wrist (a UR5, say) needs a different derivation.
-- **No dynamics.** No masses, inertias, torques, velocities or accelerations. A joint vector that
-  satisfies the limits can still be impossible to move through at speed.
+- **No dynamics.** No masses, inertias, torques, gravity or friction. Velocities and accelerations
+  are limited by the time-scaling layer below, but a trajectory that respects those limits can
+  still be impossible for the motor to produce.
 - **No collision.** The arm is a chain of segments and the world is empty.
 - **Box limits.** Real limits are not independent boxes; they are coupled by cable routing and
   self-collision.
@@ -159,7 +195,8 @@ python3 -m armlab bench          # every number above, writes results/bench.json
 python3 -m armlab solve 0.30 0.0 0.45 --pitch -70 --yaw 200
 python3 -m armlab fk 0 0.4 -0.9 0 0.6 0
 python3 -m armlab reach --n 61
-python3 tests/test_armlab.py     # 8 tests, no pytest needed
+python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1
+python3 tests/test_armlab.py     # 12 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
@@ -172,8 +209,9 @@ The benchmark takes about 25 seconds and needs numpy and matplotlib, nothing els
 ```
 armlab/robot.py            geometry, forward kinematics twice, Jacobian, joint limits
 armlab/ik.py               closed form (8 branches), damped least squares, branch choice
+armlab/timing.py           time scaling: trapezoidal profile under per-joint speed and acceleration limits
 armlab/bench.py            the measurements: round trip, seeds, reachability, singularity, timing
-armlab/__main__.py         CLI: fk, solve, bench, reach
+armlab/__main__.py         CLI: fk, solve, bench, reach, timing
 demo/engine.js             the same kinematics in JavaScript, used by the page
 demo/index.html            the interactive page, no build step
 results/bench.json         every number in this README, with the poses behind it

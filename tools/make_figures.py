@@ -10,7 +10,7 @@ import numpy as np
 from matplotlib.animation import FuncAnimation, PillowWriter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from armlab import ik, robot as rb
+from armlab import ik, robot as rb, timing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "results")
@@ -233,12 +233,49 @@ def fig_animation():
     print("wrote", out, os.path.getsize(out), "bytes, worst frame error %.2e m" % max(frames_err))
 
 
+def fig_time_scaling():
+    """A joint move timed against the speed and acceleration limits on every joint."""
+    q0 = np.array([0.0, 0.3, -0.4, 0.0, 0.5, 0.0])
+    q1 = np.array([1.2, -0.5, 0.9, 0.6, -0.3, 1.1])
+    r = timing.move(q0, q1, samples=301)
+    t = np.array(r["t"])
+    s = np.array(r["s"])
+    q = np.array(r["q"])
+    dq = np.diff(q, axis=0)
+    dt = np.diff(t)
+    speed = np.abs(dq) / dt[:, None]
+
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.5))
+    axes[0].plot(t, s, color=TEAL, lw=2.2)
+    axes[0].set_xlabel("time (s)")
+    axes[0].set_ylabel("path parameter s", color=TEAL)
+    axes[0].tick_params(axis="y", colors=TEAL)
+    ax2 = axes[0].twinx()
+    ax2.plot(t[:-1], np.abs(np.diff(s) / dt), color=AMBER, lw=1.5)
+    ax2.set_ylabel("ds/dt (1/s)", color=AMBER)
+    ax2.tick_params(axis="y", colors=AMBER)
+    axes[0].set_title("Trapezoid on the path, %.3f s, set by joint %d"
+                      % (r["duration_s"], (r["binding_joint"] or 0) + 1))
+
+    for i in range(6):
+        axes[1].plot(t[:-1], speed[:, i], lw=1.6, label="joint %d" % (i + 1))
+        axes[1].axhline(timing.VMAX[i], color="#6b7a89", lw=1.1, ls=(0, (4, 4)))
+    axes[1].set_xlabel("time (s)")
+    axes[1].set_ylabel("joint speed (rad/s)")
+    axes[1].set_title("Every joint stays under its own limit (dotted)")
+    axes[1].legend(fontsize=7, ncol=3, facecolor=BG, edgecolor=GRID, labelcolor=FG)
+    fig.tight_layout()
+    fig.savefig(os.path.join(RES, "time_scaling.png"), bbox_inches="tight")
+    plt.close(fig)
+
+
 def main():
     b = load()
     fig_poses()
     fig_reachability(b)
     fig_roundtrip(b)
     fig_singularity(b)
+    fig_time_scaling()
     fig_animation()
     print("figures rebuilt from", os.path.join(RES, "bench.json"))
 

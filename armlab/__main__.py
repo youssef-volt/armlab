@@ -6,7 +6,7 @@ import sys
 
 import numpy as np
 
-from . import bench, ik, robot as rb
+from . import bench, ik, robot as rb, timing
 
 
 def _pose(x, y, z, yaw, pitch, roll):
@@ -47,6 +47,31 @@ def cmd_solve(args):
                           "solutions": len(sols)}, indent=1))
 
 
+def cmd_timing(args):
+    """How long a joint move takes once speed and acceleration are limited."""
+    q0 = np.array(args.q0, dtype=float)
+    q1 = np.array(args.q1, dtype=float)
+    r = timing.move(q0, q1, vmax=args.vmax, amax=args.amax, samples=args.samples)
+    if args.json:
+        print(json.dumps(r, indent=1))
+        return r
+    print("move        %s -> %s" % ("  ".join("%+.3f" % v for v in q0), "  ".join("%+.3f" % v for v in q1)))
+    print("duration    %.3f s%s" % (r["duration_s"],
+                                    " (triangular: too short to reach the speed limit)" if r["triangular"] else ""))
+    if r["binding_joint"] is not None:
+        print("set by      joint %d, the tightest of the six" % (r["binding_joint"] + 1))
+    print("")
+    print("joint   peak speed   limit   headroom")
+    vmax = np.array(args.vmax, dtype=float) if args.vmax else timing.VMAX
+    for i, (peak, lim) in enumerate(zip(r["peak_speed"], vmax)):
+        print("  %d     %8.3f   %6.3f   %7.1f%%" % (i + 1, peak, lim,
+                                                    100.0 * (1.0 - peak / lim) if lim else 0.0))
+    print("")
+    print("All limits respected: %s. Kinematics only: no torque, no inertia, no gravity, so a "
+          "move that fits these limits can still be impossible for the motor." % r["within_limits"])
+    return r
+
+
 def cmd_bench(args):
     b = bench.run(full=not args.quick)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -82,6 +107,15 @@ def main(argv=None):
     s.add_argument("--seed", type=float, nargs=6, metavar="q", help="preferred branch")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_solve)
+
+    t = sub.add_parser("timing", help="time a joint move against speed and acceleration limits")
+    t.add_argument("q0", type=float, nargs=6, metavar="q0")
+    t.add_argument("q1", type=float, nargs=6, metavar="q1")
+    t.add_argument("--vmax", type=float, nargs=6, help="per-joint speed limit, rad/s")
+    t.add_argument("--amax", type=float, nargs=6, help="per-joint acceleration limit, rad/s^2")
+    t.add_argument("--samples", type=int, default=101)
+    t.add_argument("--json", action="store_true")
+    t.set_defaults(func=cmd_timing)
 
     b = sub.add_parser("bench", help="re-run the measurements and write results/")
     b.add_argument("--quick", action="store_true")

@@ -5,7 +5,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from armlab import bench, ik, robot as rb
+from armlab import bench, ik, robot as rb, timing
 
 
 def test_fk_agrees_with_screw_form():
@@ -89,6 +89,46 @@ def test_manipulability_separates_a_stretched_arm_from_a_bent_one():
     bent = np.array([0.0, 0.6, -1.2, 0.0, 0.6, 0.0])
     assert rb.manipulability(stretched) < 1e-9
     assert rb.manipulability(bent) > 1e-3
+
+
+def test_time_scaling_respects_every_limit():
+    q0 = np.array([0.0, 0.3, -0.4, 0.0, 0.5, 0.0])
+    q1 = np.array([1.2, -0.5, 0.9, 0.6, -0.3, 1.1])
+    r = timing.move(q0, q1, samples=201)
+    assert r["within_limits"], r["peak_speed"]
+    peak = np.array(r["peak_speed"])
+    assert np.all(peak <= timing.VMAX + 1e-9), peak
+    assert r["duration_s"] > 0.0
+    # the trajectory must start and end exactly on the two poses
+    assert np.allclose(r["q"][0], q0, atol=1e-12)
+    assert np.allclose(r["q"][-1], q1, atol=1e-9)
+
+
+def test_time_scaling_matches_the_analytic_trapezoid():
+    # one joint moving, the others still: the duration must be the textbook profile
+    q0 = np.zeros(6)
+    q1 = np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    v, a = 2.0, 12.0
+    r = timing.move(q0, q1, vmax=np.full(6, v), amax=np.full(6, a))
+    t_acc = v / a
+    expected = 2 * t_acc + (1.0 - a * t_acc * t_acc) / v
+    assert abs(r["duration_s"] - expected) < 1e-9, (r["duration_s"], expected)
+    assert r["binding_joint"] == 0
+
+
+def test_a_short_move_is_triangular():
+    q0 = np.zeros(6)
+    q1 = np.array([0.01, 0.0, 0.0, 0.0, 0.0, 0.0])
+    r = timing.move(q0, q1)
+    assert r["triangular"]
+    assert r["peak_speed"][0] < timing.VMAX[0]
+
+
+def test_no_move_takes_no_time():
+    q = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6])
+    r = timing.move(q, q)
+    assert r["duration_s"] == 0.0
+    assert r["within_limits"]
 
 
 def main():
