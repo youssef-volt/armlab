@@ -5,7 +5,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from armlab import bench, ik, robot as rb, timing
+from armlab import bench, dynamics, ik, robot as rb, timing
 
 
 def test_fk_agrees_with_screw_form():
@@ -129,6 +129,39 @@ def test_no_move_takes_no_time():
     r = timing.move(q, q)
     assert r["duration_s"] == 0.0
     assert r["within_limits"]
+
+
+def test_gravity_torque_matches_the_hand_calculation():
+    # arm stretched along +x: the shoulder holds every distal mass at its own distance
+    q = np.zeros(6)
+    tau = dynamics.gravity_torque(q)
+    expected_shoulder = 9.81 * (0.80 * 0.15 + 0.40 * 0.43 + 0.20 * 0.56 + 0.10 * 0.56)
+    expected_elbow = 9.81 * (0.40 * 0.13 + 0.20 * 0.26 + 0.10 * 0.26)
+    assert abs(tau[1] - expected_shoulder) < 1e-9, (tau[1], expected_shoulder)
+    assert abs(tau[2] - expected_elbow) < 1e-9, (tau[2], expected_elbow)
+    # the base joint turns about the vertical, so gravity never loads it, and the tool hangs
+    # along the wrist pitch axis so it does not load that either
+    assert abs(tau[0]) < 1e-12 and abs(tau[4]) < 1e-12
+
+
+def test_hanging_down_loads_the_shoulder_less_than_stretched_out():
+    out = dynamics.gravity_torque(np.zeros(6))[1]
+    down = dynamics.gravity_torque(np.array([0.0, -1.5707963, 0.0, 0.0, 0.0, 0.0]))[1]
+    # not zero: with the arm hanging down the tool sticks out sideways by its 80 mm offset,
+    # which is 0.1 kg * g * 0.08 m
+    assert abs(abs(down) - 0.1 * 9.81 * 0.08) < 1e-6, down
+    assert out > 4.0
+
+
+def test_payload_raises_the_torque_and_lowers_the_holdable_set():
+    q = np.zeros(6)
+    light = dynamics.gravity_torque(q, payload_kg=0.0)[1]
+    heavy = dynamics.gravity_torque(q, payload_kg=2.0)[1]
+    assert heavy > light
+    free = dynamics.reachable_and_holdable(n=200)
+    loaded = dynamics.reachable_and_holdable(n=200, payload_kg=3.0)
+    assert free["rate"] >= loaded["rate"]
+    assert free["rate"] > 0.99
 
 
 def main():

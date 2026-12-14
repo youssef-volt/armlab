@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-12%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-15%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -170,14 +170,70 @@ the arm. A move too short to reach the limit is triangular and reports the lower
 than pretending it hit the limit. `tests/test_armlab.py` checks the duration against the closed-form
 trapezoid and that no sampled joint speed exceeds its limit.
 
+## What it can hold
+
+Kinematics says where the arm can be. It does not say the motors can hold it there. With a mass on
+every link, the gravity torque on each joint is the sum of `J_i^T (0, 0, -m_i g)` over the links
+distal to it, and comparing that with a torque limit per joint turns "reachable" into "reachable and
+holdable":
+
+```bash
+python3 -m armlab torque 0 0 0 0 0 0
+```
+
+```
+| joint | gravity torque (N*m) | limit (N*m) | usage |
+| --- | --- | --- | --- |
+| 1 | +0.00 | 12.00 | 0% |
+| 2 | +4.51 | 12.00 | 38% |
+| 3 | +1.28 | 6.00 | 21% |
+| 4 | +0.00 | 1.20 | 0% |
+| 5 | +0.00 | 1.20 | 0% |
+| 6 | +0.00 | 1.20 | 0% |
+
+Holds: yes. Worst joint 2 at 38% of its limit.
+```
+
+Stretched out flat, the shoulder carries 4.51 N*m and the elbow 1.28 N*m, and both match the hand
+calculation in the tests: each distal mass at its own distance, summed. The base joint turns about
+the vertical and gravity never loads it, and at that pose the tool hangs along the wrist pitch axis,
+so it does not load that either.
+
+The interesting question is not one pose but the whole reachable set, and it has an answer:
+
+```bash
+python3 -m armlab torque --payload-sweep
+```
+
+```
+| tool payload | poses the joints can hold | worst joint usage |
+| --- | --- | --- |
+| 0.0 kg | 100.0% of 800 | 37% |
+| 0.5 kg | 100.0% of 800 | 60% |
+| 1.0 kg | 100.0% of 800 | 84% |
+| 2.0 kg | 42.2% of 800 | 137% |
+| 3.0 kg | 9.8% of 800 | 203% |
+| 5.0 kg | 1.1% of 800 | 333% |
+```
+
+For this arm statics is not the binding constraint until the payload gets heavy: with nothing on the
+tool, every pose the kinematics allow is also a pose the joints can hold, using at most 37% of the
+shoulder. Somewhere between 1 and 2 kg the shoulder runs out and the holdable set collapses to 42%,
+then to 10%. That is the useful shape of the answer: the reach map above is the real limit for a
+light tool, and the torque limits take over for a heavy one.
+
+Masses, centres of mass and torque limits are **assumed** for an arm this size, not measured, and
+this is statics only: no inertia, no velocity term, no friction, so it says nothing about how fast
+the arm can make these moves.
+
 ## Limits
 
 - **Geometry, not hardware.** Link lengths are round numbers in the range of a small industrial arm.
   Nothing here was measured from a real machine, and the closed form depends on the spherical wrist:
   an arm with an offset wrist (a UR5, say) needs a different derivation.
-- **No dynamics.** No masses, inertias, torques, gravity or friction. Velocities and accelerations
-  are limited by the time-scaling layer below, but a trajectory that respects those limits can
-  still be impossible for the motor to produce.
+- **No dynamics beyond statics.** Gravity torque against assumed torque limits is computed, and
+  velocities and accelerations are limited by the time-scaling layer, but there is no inertia
+  matrix, no Coriolis term and no friction, so nothing here predicts how fast a move can be made.
 - **No collision.** The arm is a chain of segments and the world is empty.
 - **Box limits.** Real limits are not independent boxes; they are coupled by cable routing and
   self-collision.
@@ -196,7 +252,8 @@ python3 -m armlab solve 0.30 0.0 0.45 --pitch -70 --yaw 200
 python3 -m armlab fk 0 0.4 -0.9 0 0.6 0
 python3 -m armlab reach --n 61
 python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1
-python3 tests/test_armlab.py     # 12 tests, no pytest needed
+python3 -m armlab torque --payload-sweep
+python3 tests/test_armlab.py     # 15 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
@@ -210,8 +267,9 @@ The benchmark takes about 25 seconds and needs numpy and matplotlib, nothing els
 armlab/robot.py            geometry, forward kinematics twice, Jacobian, joint limits
 armlab/ik.py               closed form (8 branches), damped least squares, branch choice
 armlab/timing.py           time scaling: trapezoidal profile under per-joint speed and acceleration limits
+armlab/dynamics.py         gravity torque against assumed joint torque limits, and the payload sweep
 armlab/bench.py            the measurements: round trip, seeds, reachability, singularity, timing
-armlab/__main__.py         CLI: fk, solve, bench, reach, timing
+armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque
 demo/engine.js             the same kinematics in JavaScript, used by the page
 demo/index.html            the interactive page, no build step
 results/bench.json         every number in this README, with the poses behind it

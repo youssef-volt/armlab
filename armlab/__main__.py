@@ -6,7 +6,7 @@ import sys
 
 import numpy as np
 
-from . import bench, ik, robot as rb, timing
+from . import bench, dynamics, ik, robot as rb, timing
 
 
 def _pose(x, y, z, yaw, pitch, roll):
@@ -72,6 +72,30 @@ def cmd_timing(args):
     return r
 
 
+def cmd_torque(args):
+    """Gravity torque against the joint torque limits, or how the payload ceiling looks."""
+    if args.payload_sweep:
+        rows = dynamics.payload_sweep()
+        print("| tool payload | poses the joints can hold | worst joint usage |")
+        print("| --- | --- | --- |")
+        for r in rows:
+            print("| %.1f kg | %.1f%% of %d | %.0f%% |" % (
+                r["payload_kg"], 100 * r["rate"], r["poses"], 100 * r["worst_usage"]))
+        print("")
+        print("Masses and torque limits are assumed, not measured. Holding still only: no inertia, "
+              "no velocity term, no friction.")
+        return rows
+    q = np.array(args.q, dtype=float)
+    r = dynamics.hold_check(q, payload_kg=args.payload)
+    if args.json:
+        print(json.dumps(r, indent=1))
+        return r
+    print(dynamics.to_markdown(q, r))
+    if args.payload:
+        print("with %.1f kg on the tool." % args.payload)
+    return r
+
+
 def cmd_bench(args):
     b = bench.run(full=not args.quick)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -117,6 +141,13 @@ def main(argv=None):
     t.add_argument("--json", action="store_true")
     t.set_defaults(func=cmd_timing)
 
+    tq = sub.add_parser("torque", help="gravity torque against the joint torque limits")
+    tq.add_argument("q", type=float, nargs="*", metavar="q")
+    tq.add_argument("--payload", type=float, default=0.0, help="kg on the tool")
+    tq.add_argument("--payload-sweep", action="store_true")
+    tq.add_argument("--json", action="store_true")
+    tq.set_defaults(func=cmd_torque)
+
     b = sub.add_parser("bench", help="re-run the measurements and write results/")
     b.add_argument("--quick", action="store_true")
     b.set_defaults(func=cmd_bench)
@@ -126,6 +157,8 @@ def main(argv=None):
     r.set_defaults(func=cmd_reach)
 
     args = p.parse_args(argv)
+    if args.cmd == "torque" and not args.payload_sweep and len(args.q) != 6:
+        p.error("torque needs six joint angles, or --payload-sweep")
     args.func(args)
     return 0
 
