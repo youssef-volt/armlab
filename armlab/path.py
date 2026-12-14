@@ -41,19 +41,21 @@ def circle(centre, radius, n=101, plane="xy", phase=0.0):
     return out
 
 
-def follow(points, seed=None, feed_mps=0.1, vmax=None):
+def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None):
     """Solve every point with the previous joint vector as the preferred branch.
 
     Returns the joint path plus what a machine would care about: the Cartesian error at each
-    point, the largest joint step between neighbouring points, and the joint speed the feed rate
-    demands against the joint speed limit.
+    point, the largest joint step between neighbouring points, the joint speed the feed rate
+    demands against the joint speed limit, and - because a path can be perfectly reachable and
+    still drag the arm through itself or the floor - the clearance at every point.
     """
-    from . import timing
+    from . import collision, timing
     seed = np.zeros(6) if seed is None else np.asarray(seed, dtype=float)
     vmax = timing.VMAX if vmax is None else np.asarray(vmax, dtype=float)
     R = rb.forward(seed)[:3, :3]
     q = seed.copy()
-    qs, errs, unreachable = [], [], []
+    qs, errs, unreachable, gaps = [], [], [], []
+    tightest = (0, float("inf"), None)
     for k, p in enumerate(points):
         T = np.eye(4)
         T[:3, :3] = R
@@ -63,6 +65,10 @@ def follow(points, seed=None, feed_mps=0.1, vmax=None):
         errs.append(float(np.linalg.norm(rb.forward(r["q"])[:3, 3] - p)))
         if not r["ok"]:
             unreachable.append(k)
+        pair, gap = collision.worst(r["q"], radii)
+        gaps.append(gap)
+        if gap < tightest[1]:
+            tightest = (k, gap, pair)
         q = r["q"]
     # feed rate -> time per segment -> joint speed
     seg = [float(np.linalg.norm(np.asarray(points[k + 1]) - np.asarray(points[k])))
@@ -96,6 +102,13 @@ def follow(points, seed=None, feed_mps=0.1, vmax=None):
         "within_speed_limits": bool(np.all(ratio <= 1.0)),
         "continuous": bool(np.max(steps) < 0.5) if len(steps) else True,
         "closes": bool(np.all(np.abs(ik.wrap(qs[-1] - qs[0])) < 1e-6)) if len(qs) > 1 else True,
+        "margin_m": margin,
+        "min_clearance_m": tightest[1] if gaps else None,
+        "min_clearance_pair": tightest[2],
+        "min_clearance_index": tightest[0] if gaps else None,
+        "blocked": [k for k, g in enumerate(gaps) if g <= margin],
+        "collision_free": bool(all(g > margin for g in gaps)) if gaps else True,
+        "clearances_m": [float(g) for g in gaps],
     }
 
 
@@ -111,6 +124,14 @@ def to_markdown(kind, result):
         "| joint speeds inside limits | %s |" % ("yes" if result["within_speed_limits"] else "no"),
         "| worst joint | %d at %.0f%% of its limit |" % (result["worst_joint"] + 1,
                                                          100 * result["worst_ratio"])]
+    if result.get("min_clearance_m") is not None:
+        lines.append("| tightest clearance | %.0f mm (%s at point %d) |" % (
+            1000 * result["min_clearance_m"], result["min_clearance_pair"],
+            (result["min_clearance_index"] or 0) + 1))
+        lines.append("| clear of the world | %s |" % (
+            "yes" if result["collision_free"] else
+            "no, %d of %d points inside the %.0f mm margin" % (
+                len(result["blocked"]), result["points"], 1000 * result["margin_m"])))
     if result["duration_s"] is not None and not result["within_speed_limits"]:
         lines.append("")
         lines.append("At this feed the path is faster than the joints can move, so the timing has to "

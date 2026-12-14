@@ -306,7 +306,7 @@ neighbouring points can belong to different branches. Each point is therefore so
 previous joint vector as the preferred branch, which is what keeps the arm on one solution.
 
 ```bash
-python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81
+python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81 --margin 0.02
 ```
 
 ```
@@ -321,6 +321,22 @@ Circle: 81 points, 0.503 m, feed 0.05 m/s, 10.05 s
 | joint speeds inside limits | yes |
 | worst joint | 1 at 12% of its limit |
 ```
+
+Four numbers now, four different questions. The clearance row is the new one: the same path is
+checked against the capsule model at every point, so a path that is perfectly reachable and still
+drags the forearm through the floor is reported as such.
+
+```
+$ python3 -m armlab path --line 0.08 0 -0.34 0.08 0 -0.20 --points 61 --margin 0.02
+| unreachable points | 0 |
+| tightest clearance | -105 mm (link3-floor at point 1) |
+| clear of the world | no, 54 of 61 points inside the 20 mm margin |
+```
+
+Every point of that line is a pose the kinematics can solve and the joints can hold, and 54 of the 61
+are inside the floor. The circle above is clear with 130 mm to spare; a 50 mm circle at (0.10, 0,
+-0.20), close to the base and low down, clears by 35 mm. Reach, torque and clearance are three
+independent answers, and a path needs all three.
 
 Three numbers, three different questions. The path error is at machine precision because the
 closed form is exact and the pose asked for is the pose solved; anything larger would mean the
@@ -418,7 +434,9 @@ statics cannot see, and it is the part that grows if the move is made faster.
 - **Collision is capsules and one plane.** Link radii are assumed, the world is a single floor at
   the pedestal height, and nothing else is in it: no table, no fixtures, no cable. The reach map
   shades the cells the capsules cannot occupy, so the 9.3% is only as good as those radii, and
-  halving them moves the number (the sweep in `armlab collide --sweep` reports both).
+  halving them moves the number (the sweep in `armlab collide --sweep` reports both). The path check
+  uses the same capsules at every waypoint, so it inherits the same assumption; it also samples the
+  path, and a waypoint gap is a place where a collision could hide.
 - **Box limits.** Real limits are not independent boxes; they are coupled by cable routing and
   self-collision.
 - **The reachability slice is a slice.** One orientation, one plane. A different tool orientation
@@ -438,7 +456,7 @@ python3 -m armlab reach --n 61
 python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1
 python3 -m armlab torque --payload-sweep
 python3 -m armlab dyn --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
-python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81
+python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81 --margin 0.02
 python3 -m armlab collide --sweep --poses 2000
 python3 tests/test_armlab.py     # 29 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)

@@ -150,7 +150,7 @@ def cmd_path(args):
     else:
         raise SystemExit("give --line x0 y0 z0 x1 y1 z1 or --circle cx cy cz r")
     seed = np.array(args.seed, dtype=float) if args.seed else None
-    r = path_mod.follow(pts, seed=seed, feed_mps=args.feed)
+    r = path_mod.follow(pts, seed=seed, feed_mps=args.feed, margin=args.margin)
     if args.json:
         print(json.dumps(r, indent=1))
         return r
@@ -261,6 +261,7 @@ def main(argv=None):
     pa.add_argument("--circle", type=float, nargs=4, metavar="XYZR")
     pa.add_argument("--plane", default="xy", choices=["xy", "xz", "yz"])
     pa.add_argument("--feed", type=float, default=0.1, help="tool feed rate, m/s")
+    pa.add_argument("--margin", type=float, default=0.0, help="required clearance along the path, m")
     pa.add_argument("--points", type=int, default=101)
     pa.add_argument("--seed", type=float, nargs=6)
     pa.add_argument("--json", action="store_true")

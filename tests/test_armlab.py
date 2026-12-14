@@ -380,5 +380,36 @@ def test_the_two_numeric_solvers_land_within_a_few_poses_of_each_other():
     assert dls_ok > 30, dls_ok      # the sample is not trivially easy
 
 
+def test_a_clear_path_reports_its_clearance():
+    pts = path.circle((0.35, 0.0, 0.30), 0.08, n=41)
+    r = path.follow(pts, feed_mps=0.05)
+    assert r["min_clearance_m"] > 0.0, r["min_clearance_m"]
+    assert r["collision_free"] is True and r["blocked"] == []
+    assert len(r["clearances_m"]) == r["points"] == 41
+    assert r["min_clearance_pair"] is not None
+
+
+def test_a_reachable_path_through_the_floor_is_reported_as_blocked():
+    # every point solves and every joint is inside its limit, and the arm is through the floor
+    pts = path.line((0.08, 0.0, -0.34), (0.08, 0.0, -0.20), n=41)
+    r = path.follow(pts, feed_mps=0.1, margin=0.02)
+    assert r["unreachable"] == [], r["unreachable"]
+    assert r["min_clearance_m"] < 0.0, r["min_clearance_m"]
+    assert r["collision_free"] is False and len(r["blocked"]) > 10
+    assert "floor" in (r["min_clearance_pair"] or ""), r["min_clearance_pair"]
+    md = path.to_markdown("Line", r)
+    assert "tightest clearance" in md and "clear of the world | no" in md
+
+
+def test_the_margin_only_changes_the_verdict_not_the_geometry():
+    pts = path.circle((0.10, 0.0, -0.20), 0.05, n=41)
+    loose = path.follow(pts, feed_mps=0.1, margin=0.0)
+    tight = path.follow(pts, feed_mps=0.1, margin=0.20)
+    assert loose["min_clearance_m"] == tight["min_clearance_m"], (
+        loose["min_clearance_m"], tight["min_clearance_m"])
+    assert loose["collision_free"] is True and tight["collision_free"] is False
+    assert len(tight["blocked"]) > 0
+
+
 if __name__ == "__main__":
     main()
