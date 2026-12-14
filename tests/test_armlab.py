@@ -583,5 +583,60 @@ def test_a_polyline_needs_two_waypoints():
     raise AssertionError("a single waypoint was accepted as a polyline")
 
 
+def test_torque_time_scale_is_one_when_the_move_already_fits():
+    from armlab import dynamics, timing
+    q0 = [0.0, 0.3, -0.4, 0.0, 0.5, 0.0]
+    q1 = [1.2, -0.5, 0.9, 0.6, -0.3, 1.1]
+    r = dynamics.time_scale_for_torque(q0, q1)
+    base = timing.move(q0, q1)
+    assert r["fits"] and r["scale"] == 1.0, r
+    assert abs(r["duration_s"] - base["duration_s"]) < 1e-9
+    assert r["usage_at_speed_limited_time"] < 1.0
+
+
+def test_slowing_the_move_fixes_a_small_torque_overload():
+    from armlab import dynamics, timing
+    q0 = [0.0, 0.3, -0.4, 0.0, 0.5, 0.0]
+    q1 = [1.2, -0.5, 0.9, 0.6, -0.3, 1.1]
+    r = dynamics.time_scale_for_torque(q0, q1, payload_kg=1.2)
+    assert r["usage_at_speed_limited_time"] > 1.0, r
+    assert r["fits"] and r["scale"] > 1.0, r
+    assert r["duration_s"] > r["duration_speed_limited_s"] + 0.1, r
+    # at that scale the move really does pass: re-time it and check the torques
+    scaled = timing.move(q0, q1, vmax=timing.VMAX / r["scale"], amax=timing.AMAX / r["scale"] ** 2,
+                         samples=101)
+    _, use, _ = dynamics._peak_usage(np.asarray(scaled["t"]), np.asarray(scaled["q"]),
+                                     1.2, np.asarray(dynamics.TORQUE_LIMITS))
+    assert np.max(use) <= 1.0005, np.max(use)
+    # and the slower it goes, the less torque it needs
+    slower = timing.move(q0, q1, vmax=timing.VMAX / (2.0 * r["scale"]),
+                         amax=timing.AMAX / (2.0 * r["scale"]) ** 2, samples=101)
+    _, use2, _ = dynamics._peak_usage(np.asarray(slower["t"]), np.asarray(slower["q"]),
+                                      1.2, np.asarray(dynamics.TORQUE_LIMITS))
+    assert np.max(use2) < np.max(use), (np.max(use2), np.max(use))
+
+
+def test_a_static_overload_is_not_a_timing_problem():
+    from armlab import dynamics
+    q0 = [0.0, 0.3, -0.4, 0.0, 0.5, 0.0]
+    q1 = [1.2, -0.5, 0.9, 0.6, -0.3, 1.1]
+    r = dynamics.time_scale_for_torque(q0, q1, payload_kg=1.4)
+    assert r["usage_at_speed_limited_time"] > 1.0
+    assert not r["fits"] and r["scale"] is None, r
+    assert r["usage"] > 1.0, r["usage"]
+    # the residual is gravity: at 12 times the time the worst sample is a pose the arm cannot
+    # hold at all, so no time scale fixes it
+    from armlab import timing
+    slow = timing.move(q0, q1, vmax=timing.VMAX / 12.0, amax=timing.AMAX / 144.0, samples=101)
+    ts, qs = np.asarray(slow["t"]), np.asarray(slow["q"])
+    qd, qdd = np.gradient(qs, ts, axis=0), np.gradient(np.gradient(qs, ts, axis=0), ts, axis=0)
+    worst = max(range(len(ts)),
+                key=lambda i: np.max(np.abs(dynamics.inverse_dynamics(qs[i], qd[i], qdd[i],
+                                                                      payload_kg=1.4))
+                                     / dynamics.TORQUE_LIMITS))
+    gravity = np.abs(dynamics.potential_gradient(qs[worst], None, 1.4))
+    assert np.max(gravity / dynamics.TORQUE_LIMITS) > 1.0, np.max(gravity / dynamics.TORQUE_LIMITS)
+
+
 if __name__ == "__main__":
     main()

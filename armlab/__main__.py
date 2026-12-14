@@ -70,6 +70,22 @@ def cmd_timing(args):
     print("All limits respected: %s. This is the timing half only: `armlab dyn --move` runs the "
           "same move through the inverse dynamics to say whether the motors can make it."
           % r["within_limits"])
+    if args.torque:
+        from . import dynamics
+        ts = dynamics.time_scale_for_torque(q0, q1, payload_kg=args.payload)
+        print("")
+        print("torque      at this pace the move needs %.0f%% of joint %d's limit%s."
+              % (100.0 * ts["usage_at_speed_limited_time"], ts["worst_joint"],
+                 "" if args.payload else " (no payload)"))
+        if ts["fits"] and ts["scale"] is not None and abs(ts["scale"] - 1.0) < 1e-9:
+            print("            it fits: the speed limits decide this move, not the motors.")
+        elif ts["scale"] is None:
+            print("            slowing down does not fix it: at %g times the time it still needs "
+                  "%.0f%% of joint %d's limit, because that torque is gravity holding the pose."
+                  % (12.0, 100.0 * ts["usage"], ts["worst_joint"]))
+        else:
+            print("            it fits at %.2f times the time: %.3f s, with joint %d at its "
+                  "limit." % (ts["scale"], ts["duration_s"], ts["worst_joint"]))
     return r
 
 
@@ -273,6 +289,10 @@ def main(argv=None):
     t.add_argument("--vmax", type=float, nargs=6, help="per-joint speed limit, rad/s")
     t.add_argument("--amax", type=float, nargs=6, help="per-joint acceleration limit, rad/s^2")
     t.add_argument("--samples", type=int, default=101)
+    t.add_argument("--payload", type=float, default=0.0, help="kg on the tool, for --torque")
+    t.add_argument("--torque", action="store_true",
+                   help="also check the move against the torque limits, and report the time "
+                        "scale at which it would fit them")
     t.add_argument("--json", action="store_true")
     t.set_defaults(func=cmd_timing)
 

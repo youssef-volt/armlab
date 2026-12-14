@@ -212,6 +212,43 @@ the arm. A move too short to reach the limit is triangular and reports the lower
 than pretending it hit the limit. `tests/test_armlab.py` checks the duration against the closed-form
 trapezoid and that no sampled joint speed exceeds its limit.
 
+### The time is only the kinematic half
+
+That 0.767 s is a statement about speeds, not about motors. Ask the same move what torque it needs
+and with a payload on the tool the answer can rule the timing out entirely:
+
+```bash
+python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1 --torque --payload 1.2
+```
+
+```
+torque      at this pace the move needs 107% of joint 2's limit.
+            it fits at 1.50 times the time: 1.148 s, with joint 2 at its limit.
+```
+
+Slowing a move by a factor k divides every joint speed by k and every acceleration by k squared, so
+the inertial and velocity terms fall as one over k squared while the gravity term does not fall at
+all. The time scale that fits is therefore not a ratio of torques, and `time_scale_for_torque` finds
+it by bisection: it re-times the move at each trial and recomputes the inverse dynamics. The same
+move, at the same pace, against payload:
+
+| payload | torque at 0.767 s | what it takes |
+| --- | --- | --- |
+| none | 42% of joint 2 | fits as timed |
+| 1.0 kg | 96% of joint 2 | fits as timed |
+| 1.1 kg | 102% of joint 2 | 1.08x the time, 0.82 s |
+| 1.2 kg | 107% of joint 2 | 1.50x the time, 1.15 s |
+| 1.3 kg | 112% of joint 2 | 3.84x the time, 2.95 s |
+| 1.4 kg | 118% of joint 2 | does not fit at any speed |
+
+The last row is the interesting one. Past about 1.35 kg the move does not fit at twelve times the
+time either, because the torque that fails is no longer inertial: at the worst pose along the path
+the arm needs 12.5 N m just to hold 1.4 kg up against a 12 N m joint limit. No amount of slowing
+down fixes a pose the arm cannot hold, and the tool says so rather than returning a very slow move.
+Between 1.1 and 1.3 kg the time scale grows far faster than the torque ratio, which is the same cliff
+seen from the other side: as the payload approaches the static limit, the margin left for
+acceleration goes to zero.
+
 ## Can it hit itself
 
 Reach and torque both ignore the third constraint a cell has: the arm is a physical object, and some
@@ -549,9 +586,9 @@ statics cannot see, and it is the part that grows if the move is made faster.
   Nothing here was measured from a real machine, and the closed form depends on the spherical wrist:
   an arm with an offset wrist (a UR5, say) needs a different derivation.
 - **Dynamics, but no friction and no motors.** The mass matrix, the velocity term and gravity are
-  there, so a move's torque can be checked against the limits, but there is no friction, no gearbox,
-  no motor torque-speed curve and no controller. A move that fits the torque limits is not yet a
-  move a real drive can track.
+  there, so a move's torque can be checked against the limits and `timing --torque` reports the time
+  scale at which a move fits them, but there is no friction, no gearbox, no motor torque-speed curve
+  and no controller. A move that fits the torque limits is not yet a move a real drive can track.
 - **The inertias are as assumed as the masses.** Each link is a slender rod of its own length about
   its centre of mass, and the two wrist bodies are lumps. Nothing was measured.
 - **Collision is capsules and one plane.** Link radii are assumed, the world is a single floor at
@@ -577,13 +614,14 @@ python3 -m armlab solve 0.30 0.0 0.45 --pitch -70 --yaw 200
 python3 -m armlab fk 0 0.4 -0.9 0 0.6 0
 python3 -m armlab reach --n 61
 python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1
+python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1 --torque --payload 1.2
 python3 -m armlab torque --payload-sweep
 python3 -m armlab dyn --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
 python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81 --margin 0.02
 python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 11 --margin 0.01 --down
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 51 tests, no pytest needed
+python3 tests/test_armlab.py     # 54 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

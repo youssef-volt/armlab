@@ -257,6 +257,72 @@ def potential_energy(q, masses=None, payload_kg=0.0):
                      for link in _links(q, masses, payload_kg)))
 
 
+def _peak_usage(ts, qs, payload_kg, limits):
+    """Peak torque and per-joint usage of the limits on a sampled trajectory."""
+    qd = np.gradient(qs, ts, axis=0)
+    qdd = np.gradient(qd, ts, axis=0)
+    taus = np.asarray([inverse_dynamics(qs[i], qd[i], qdd[i], payload_kg=payload_kg)
+                       for i in range(len(ts))])
+    use = np.abs(taus) / limits
+    return np.max(np.abs(taus), axis=0), use, taus
+
+
+def time_scale_for_torque(q0, q1, payload_kg=0.0, limits=None, samples=101,
+                          k_hi=12.0, iters=12):
+    """Smallest multiple of the speed-limited time at which the move also fits the torques.
+
+    Slowing a move by a factor k divides every joint speed by k and every acceleration by k^2, so
+    the inertial and velocity terms fall as 1/k^2 while the gravity term does not fall at all. The
+    feasible time scale is therefore not a ratio of torques and it is found by bisection on k: the
+    move is re-timed at each trial and its torques recomputed. k = 1 means the speed-limited
+    timing already fits and nothing has to be slowed down.
+    """
+    from . import timing
+    q0 = np.asarray(q0, dtype=float)
+    q1 = np.asarray(q1, dtype=float)
+    limits = TORQUE_LIMITS if limits is None else np.asarray(limits, dtype=float)
+    base = timing.move(q0, q1, samples=samples)
+
+    def at(k):
+        mv = timing.move(q0, q1, vmax=timing.VMAX / k, amax=timing.AMAX / (k * k),
+                         samples=samples)
+        ts = np.asarray(mv["t"], dtype=float)
+        qs = np.asarray(mv["q"], dtype=float)
+        peak, use, _ = _peak_usage(ts, qs, payload_kg, limits)
+        return mv, float(np.max(use)), int(np.argmax(np.max(use, axis=0)))
+
+    mv1, usage1, worst1 = at(1.0)
+    out = {
+        "duration_speed_limited_s": float(base["duration_s"]),
+        "payload_kg": float(payload_kg),
+        "limits": limits.tolist(),
+        "fits_at_speed_limited_time": bool(usage1 <= 1.0),
+        "usage_at_speed_limited_time": usage1,
+        "worst_joint": worst1 + 1,
+    }
+    if usage1 <= 1.0:
+        out.update({"scale": 1.0, "duration_s": float(base["duration_s"]),
+                    "usage": usage1, "fits": True})
+        return out
+    lo, hi = 1.0, float(k_hi)
+    mv_hi, usage_hi, worst_hi = at(hi)
+    if usage_hi > 1.0:
+        out.update({"scale": None, "duration_s": None, "usage": usage_hi, "fits": False,
+                    "note": "does not fit the torque limits even at %g times the time" % k_hi})
+        return out
+    best = (hi, mv_hi, usage_hi, worst_hi)
+    for _ in range(int(iters)):
+        mid = 0.5 * (lo + hi)
+        mv_m, usage_m, worst_m = at(mid)
+        if usage_m <= 1.0:
+            hi, best = mid, (mid, mv_m, usage_m, worst_m)
+        else:
+            lo = mid
+    out.update({"scale": best[0], "duration_s": float(best[1]["duration_s"]),
+                "usage": best[2], "worst_joint": best[3] + 1, "fits": True})
+    return out
+
+
 def torque_along_move(q0, q1, samples=101, payload_kg=0.0, limits=None):
     """Peak torque on every joint along a rest-to-rest move, against the joint limits.
 
