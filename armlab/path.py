@@ -85,8 +85,36 @@ def by_segment(result, edges):
     return out
 
 
+def _solve_points(points, R, seed, radii):
+    """Solve every point with the previous joint vector as the preferred branch."""
+    q = np.asarray(seed, dtype=float).copy()
+    qs, errs, unreachable, gaps = [], [], [], []
+    tightest = (0, float("inf"), None)
+    for k, p in enumerate(points):
+        T = np.eye(4)
+        T[:3, :3] = R
+        T[:3, 3] = p
+        r = ik.solve(T, seed=q, prefer=q)
+        qs.append(r["q"])
+        errs.append(float(np.linalg.norm(rb.forward(r["q"])[:3, 3] - p)))
+        if not r["ok"]:
+            unreachable.append(k)
+        pair, gap = collision_gap(r["q"], radii)
+        gaps.append(gap)
+        if gap < tightest[1]:
+            tightest = (k, gap, pair)
+        q = r["q"]
+    return qs, errs, unreachable, gaps, tightest
+
+
+def collision_gap(q, radii):
+    """Clearance at one joint vector, imported lazily so this module stays importable alone."""
+    from . import collision
+    return collision.worst(q, radii)
+
+
 def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None,
-           orientation=None):
+           orientation=None, refine_m=None, min_step_m=0.002, max_points=2000):
     """Solve every point with the previous joint vector as the preferred branch.
 
     Returns the joint path plus what a machine would care about: the Cartesian error at each
@@ -110,23 +138,36 @@ def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None,
         R = np.asarray(orientation, dtype=float)
         if R.shape != (3, 3):
             raise ValueError("orientation must be a 3x3 rotation, 'down', or None")
-    q = seed.copy()
-    qs, errs, unreachable, gaps = [], [], [], []
-    tightest = (0, float("inf"), None)
-    for k, p in enumerate(points):
-        T = np.eye(4)
-        T[:3, :3] = R
-        T[:3, 3] = p
-        r = ik.solve(T, seed=q, prefer=q)
-        qs.append(r["q"])
-        errs.append(float(np.linalg.norm(rb.forward(r["q"])[:3, 3] - p)))
-        if not r["ok"]:
-            unreachable.append(k)
-        pair, gap = collision.worst(r["q"], radii)
-        gaps.append(gap)
-        if gap < tightest[1]:
-            tightest = (k, gap, pair)
-        q = r["q"]
+    points = [np.asarray(p, dtype=float) for p in points]
+    qs, errs, unreachable, gaps, tightest = _solve_points(points, R, seed, radii)
+    added = 0
+    if refine_m is not None and len(points) > 1:
+        # a path is only checked where it was sampled, so a tight spot between two samples is
+        # invisible. The rule is the conservative one: keep splitting any interval that is longer
+        # than the clearance at its own ends, because in that distance the arm can travel far enough
+        # to close the gap. What is left at the end is a path where every interval is shorter than
+        # its own clearance, so a collision that the samples miss has to be inside an interval no
+        # longer than min_step_m.
+        while True:
+            cand = []
+            for k in range(len(points) - 1):
+                step = float(np.linalg.norm(points[k + 1] - points[k]))
+                if step <= min_step_m:
+                    continue
+                if step <= refine_m * min(gaps[k], gaps[k + 1]):
+                    continue
+                cand.append(k)
+            if not cand or len(points) + len(cand) > max_points:
+                break
+            new_points = []
+            for k in range(len(points) - 1):
+                new_points.append(points[k])
+                if k in cand:
+                    new_points.append(0.5 * (points[k] + points[k + 1]))
+            new_points.append(points[-1])
+            points = new_points
+            added += len(cand)
+            qs, errs, unreachable, gaps, tightest = _solve_points(points, R, seed, radii)
     # feed rate -> time per segment -> joint speed
     seg = [float(np.linalg.norm(np.asarray(points[k + 1]) - np.asarray(points[k])))
            for k in range(len(points) - 1)]
@@ -168,6 +209,18 @@ def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None,
         "blocked": [k for k, g in enumerate(gaps) if g <= margin],
         "collision_free": bool(all(g > margin for g in gaps)) if gaps else True,
         "clearances_m": [float(g) for g in gaps],
+        "refine_ratio": refine_m,
+        "min_step_m": min_step_m if refine_m is not None else None,
+        "samples_added": added,
+        "refined": refine_m is not None,
+        "unrefined_intervals": [
+            {"from_point": k + 1,
+             "length_m": float(np.linalg.norm(np.asarray(points[k + 1]) - np.asarray(points[k])))}
+            for k in range(len(points) - 1)
+            if refine_m is not None
+            and float(np.linalg.norm(np.asarray(points[k + 1]) - np.asarray(points[k]))) > min_step_m
+            and float(np.linalg.norm(np.asarray(points[k + 1]) - np.asarray(points[k])))
+            > refine_m * min(gaps[k], gaps[k + 1])],
     }
 
 

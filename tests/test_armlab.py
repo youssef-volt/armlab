@@ -638,5 +638,42 @@ def test_a_static_overload_is_not_a_timing_problem():
     assert np.max(gravity / dynamics.TORQUE_LIMITS) > 1.0, np.max(gravity / dynamics.TORQUE_LIMITS)
 
 
+def test_refinement_leaves_a_clear_path_alone():
+    from armlab import path
+    pts = path.line([0.30, 0.0, 0.10], [0.30, 0.0, 0.30], n=11)
+    coarse = path.follow(pts, margin=0.01, orientation="down")
+    fine = path.follow(pts, margin=0.01, orientation="down", refine_m=1.0)
+    assert fine["points"] == coarse["points"], (fine["points"], coarse["points"])
+    assert fine["samples_added"] == 0, fine["samples_added"]
+    assert fine["unrefined_intervals"] == [], fine["unrefined_intervals"]
+    assert abs(fine["min_clearance_m"] - coarse["min_clearance_m"]) < 1e-12
+
+
+def test_refinement_tightens_the_clearance_it_reports():
+    # five samples across the base: the coarse answer is an upper bound on the real clearance
+    from armlab import path
+    pts = path.line([-0.22, 0.02, 0.05], [0.22, 0.02, 0.05], n=5)
+    coarse = path.follow(pts, margin=0.01, orientation="down")
+    fine = path.follow(pts, margin=0.01, orientation="down", refine_m=1.0)
+    assert fine["points"] > coarse["points"], (fine["points"], coarse["points"])
+    assert fine["min_clearance_m"] <= coarse["min_clearance_m"] + 1e-12, (
+        fine["min_clearance_m"], coarse["min_clearance_m"])
+    assert fine["min_clearance_m"] > 0.01, fine["min_clearance_m"]
+    # and nothing long enough to hide a collision is left
+    assert fine["unrefined_intervals"] == [], fine["unrefined_intervals"]
+
+
+def test_refinement_finds_more_of_a_blocked_region():
+    # a path that passes through the base: three of five samples are inside the margin, and the
+    # refined path says the whole crossing is
+    from armlab import path
+    pts = path.line([-0.2, 0.10, 0.10], [0.2, 0.10, 0.10], n=5)
+    coarse = path.follow(pts, margin=0.01, orientation="down")
+    fine = path.follow(pts, margin=0.01, orientation="down", refine_m=1.0)
+    assert len(coarse["blocked"]) == 3, len(coarse["blocked"])
+    assert len(fine["blocked"]) > 100, len(fine["blocked"])
+    assert len(fine["blocked"]) / fine["points"] > 0.5, (len(fine["blocked"]), fine["points"])
+
+
 if __name__ == "__main__":
     main()

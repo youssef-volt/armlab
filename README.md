@@ -298,6 +298,28 @@ The arm is taken to sit on a 350 mm pedestal, so the floor test is against a pla
 base. That assumption is what makes the floor numbers mean anything: this arm can swing well below
 its own base plane, so a table flush with the base would collide with most of the workspace.
 
+### A path is only checked where it was sampled
+
+Every clearance number above is measured at points, and a collision can sit between two of them.
+`path --refine` closes that: it splits any interval that is longer than the clearance at its own ends,
+because in that distance the arm can travel far enough to close the gap, and repeats until every
+interval left is shorter than its own clearance. The result says how many samples it added and how
+many intervals are still longer than the minimum step, so the residual risk is a number rather than an
+assumption.
+
+```bash
+python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down --margin 0.01 --refine
+```
+
+Five samples across the base report a tightest clearance of 14.6 mm and call the path clear against a
+10 mm margin. Refined, the same path takes 40 samples and reports 13.1 mm: still clear, but 10%
+optimistic before. On a path that does cross something the difference is bigger - the line behind the
+base has three of its five samples inside the margin, and the refined path finds 151 of 163 - so the
+coarse answer does not just blur the number, it understates how much of the move is in the bad region.
+
+The cost is nothing where the path is clear: the pick-and-place line above keeps its 11 samples,
+because every interval there is already shorter than the clearance at its ends.
+
 ## What it can hold
 
 Kinematics says where the arm can be. It does not say the motors can hold it there. With a mass on
@@ -595,8 +617,10 @@ statics cannot see, and it is the part that grows if the move is made faster.
   the pedestal height, and nothing else is in it: no table, no fixtures, no cable. The reach map
   shades the cells the capsules cannot occupy, so the 9.3% is only as good as those radii, and
   halving them moves the number (the sweep in `armlab collide --sweep` reports both). The path check
-  uses the same capsules at every waypoint, so it inherits the same assumption; it also samples the
-  path, and a waypoint gap is a place where a collision could hide.
+  uses the same capsules at every waypoint, so it inherits the same assumption. It samples the path,
+  so a gap between samples is a place a collision could hide; `path --refine` splits until every
+  interval is shorter than its own clearance, which bounds that gap rather than removing it - the
+  bound is a heuristic on how fast clearance can change, not a proof.
 - **Box limits.** Real limits are not independent boxes; they are coupled by cable routing and
   self-collision.
 - **The reachability slice is a slice.** One orientation, one plane. A different tool orientation
@@ -619,9 +643,10 @@ python3 -m armlab torque --payload-sweep
 python3 -m armlab dyn --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
 python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81 --margin 0.02
 python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 11 --margin 0.01 --down
+python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down --margin 0.01 --refine
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 54 tests, no pytest needed
+python3 tests/test_armlab.py     # 57 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

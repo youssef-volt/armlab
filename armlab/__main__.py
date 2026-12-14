@@ -175,11 +175,16 @@ def cmd_path(args):
     seed = np.array(args.seed, dtype=float) if args.seed else None
     orient = "down" if args.down else None
     r = path_mod.follow(pts, seed=seed, feed_mps=args.feed, margin=args.margin,
-                        orientation=orient)
+                        orientation=orient, refine_m=(1.0 if args.refine else None))
     if args.json:
         print(json.dumps(r, indent=1))
         return r
     print(path_mod.to_markdown(kind, r))
+    if args.refine:
+        print("")
+        print("Refined: %d samples added, so every interval left is shorter than the clearance at "
+              "its own ends (%d intervals still longer than %.0f mm)."
+              % (r["samples_added"], len(r["unrefined_intervals"]), 1000 * r["min_step_m"]))
     if edges:
         print("")
         print(path_mod.segments_markdown(path_mod.by_segment(r, edges)))
@@ -325,6 +330,9 @@ def main(argv=None):
                     help="hold the tool pointing straight down, the orientation the reach map uses, "
                          "instead of inheriting the seed's")
     pa.add_argument("--points", type=int, default=101)
+    pa.add_argument("--refine", action="store_true",
+                    help="split the path until every interval is shorter than its own clearance, "
+                         "so a collision cannot hide between two samples")
     pa.add_argument("--seed", type=float, nargs=6)
     pa.add_argument("--json", action="store_true")
     pa.set_defaults(func=cmd_path)
