@@ -41,7 +41,12 @@ def circle(centre, radius, n=101, plane="xy", phase=0.0):
     return out
 
 
-def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None):
+#: the orientation the reach map uses, so a path can be asked for in the same frame as the map
+DOWN = np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
+
+
+def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None,
+           orientation=None):
     """Solve every point with the previous joint vector as the preferred branch.
 
     Returns the joint path plus what a machine would care about: the Cartesian error at each
@@ -52,7 +57,19 @@ def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None):
     from . import collision, timing
     seed = np.zeros(6) if seed is None else np.asarray(seed, dtype=float)
     vmax = timing.VMAX if vmax is None else np.asarray(vmax, dtype=float)
-    R = rb.forward(seed)[:3, :3]
+    # the tool orientation is a separate choice from the start configuration: without it the path
+    # inherits whatever the seed happened to be holding, which is not something a caller can read off
+    # the numbers. ``orientation`` (a 3x3 rotation) or ``orientation="down"`` sets it explicitly.
+    if orientation is None:
+        R = rb.forward(seed)[:3, :3]
+    elif isinstance(orientation, str):
+        if orientation != "down":
+            raise ValueError("orientation must be a 3x3 rotation, 'down', or None")
+        R = DOWN
+    else:
+        R = np.asarray(orientation, dtype=float)
+        if R.shape != (3, 3):
+            raise ValueError("orientation must be a 3x3 rotation, 'down', or None")
     q = seed.copy()
     qs, errs, unreachable, gaps = [], [], [], []
     tightest = (0, float("inf"), None)
@@ -87,6 +104,8 @@ def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None):
     ratio = speeds / vmax
     return {
         "points": len(points),
+        "orientation": ("seed" if orientation is None else
+                        (orientation if isinstance(orientation, str) else "explicit")),
         "path_length_m": length,
         "feed_mps": feed_mps,
         "duration_s": length / feed_mps if feed_mps > 0 else None,
@@ -113,9 +132,10 @@ def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None):
 
 
 def to_markdown(kind, result):
-    lines = ["%s: %d points, %.3f m, feed %.2f m/s%s" % (
+    lines = ["%s: %d points, %.3f m, feed %.2f m/s%s, tool orientation %s" % (
         kind, result["points"], result["path_length_m"], result["feed_mps"],
-        "" if result["duration_s"] is None else ", %.2f s" % result["duration_s"]), "",
+        "" if result["duration_s"] is None else ", %.2f s" % result["duration_s"],
+        result.get("orientation", "seed")), "",
         "| what | value |", "| --- | --- |",
         "| max path error | %.2e m |" % result["max_pos_err_m"],
         "| unreachable points | %d |" % len(result["unreachable"]),

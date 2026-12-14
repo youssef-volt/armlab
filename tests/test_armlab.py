@@ -522,5 +522,38 @@ def test_the_feed_sweep_names_a_feed_it_can_vouch_for():
             assert r["lost_to_speed_pct"] >= 5.0 or r["lost_to_speed_pct"] == 0.0, r
 
 
+def test_a_path_can_hold_the_tool_down_instead_of_inheriting_the_seed():
+    """The reach map is drawn with the tool pointing down; a path should be askable in that frame."""
+    import numpy as np
+    from armlab import path, robot as rb
+    pts = path.circle([0.28, 0.0, 0.40], 0.08, n=41)
+    seed = np.zeros(6)
+    a = path.follow(pts, seed=seed, margin=0.01)
+    b = path.follow(pts, seed=seed, margin=0.01, orientation="down")
+    assert a["orientation"] == "seed" and b["orientation"] == "down"
+    # the seed orientation at zeros is not the down orientation, so the answers must differ
+    assert abs(a["min_clearance_m"] - b["min_clearance_m"]) > 1e-3, (
+        a["min_clearance_m"], b["min_clearance_m"])
+    for r in (a, b):
+        assert r["unreachable"] == [], r["unreachable"]
+        assert r["max_pos_err_m"] < 1e-9, r["max_pos_err_m"]
+    # every point of the down path really is a down-pointing pose
+    for q in b["q"][:5]:
+        R = rb.forward(np.array(q))[:3, :3]
+        assert np.abs(R - path.DOWN).max() < 1e-9, R
+
+
+def test_a_bad_orientation_is_rejected_rather_than_ignored():
+    import numpy as np
+    from armlab import path
+    pts = path.line([0.30, 0.0, 0.10], [0.30, 0.0, 0.20], n=5)
+    for bad in ("sideways", np.eye(2)):
+        try:
+            path.follow(pts, orientation=bad)
+        except ValueError:
+            continue
+        raise AssertionError("accepted %r as an orientation" % (bad,))
+
+
 if __name__ == "__main__":
     main()

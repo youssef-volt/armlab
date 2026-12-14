@@ -329,7 +329,7 @@ python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81 --mar
 ```
 
 ```
-Circle: 81 points, 0.503 m, feed 0.05 m/s, 10.05 s
+Circle: 81 points, 0.503 m, feed 0.05 m/s, 10.05 s, tool orientation seed
 
 | what | value |
 | --- | --- |
@@ -355,7 +355,14 @@ $ python3 -m armlab path --line 0.08 0 -0.34 0.08 0 -0.20 --points 61 --margin 0
 ```
 
 Every point of that line is a pose the kinematics can solve and the joints can hold, and 54 of the 61
-are inside the floor. The circle above is clear with 130 mm to spare; a 50 mm circle at (0.10, 0,
+are inside the floor.
+
+The tool orientation is a separate choice from the start configuration, and until now it was
+neither: every path inherited whatever orientation the seed happened to be holding. `--down`
+asks for the orientation the reach map is drawn in, so a path can be specified in the same frame
+as the map rather than in an implicit one. It changes the answer, which is the point: the same
+80 mm circle clears by 151 mm on the seed's orientation and by 105 mm with the tool pointing
+straight down, and the header line now says which one was asked for. The circle above is clear with 130 mm to spare; a 50 mm circle at (0.10, 0,
 -0.20), close to the base and low down, clears by 35 mm. Reach, torque and clearance are three
 independent answers, and a path needs all three.
 
@@ -555,7 +562,7 @@ python3 -m armlab dyn --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
 python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81 --margin 0.02
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 47 tests, no pytest needed
+python3 tests/test_armlab.py     # 49 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
