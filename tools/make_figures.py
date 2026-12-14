@@ -10,7 +10,7 @@ import numpy as np
 from matplotlib.animation import FuncAnimation, PillowWriter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from armlab import ik, robot as rb, timing
+from armlab import dynamics, ik, robot as rb, timing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "results")
@@ -101,28 +101,50 @@ def fig_poses():
     plt.close(fig)
 
 
-def fig_reachability(b):
+def fig_reachability(b, payload_kg=2.0):
+    """Reachable is not the same as holdable: shade the part of the slice the joints cannot hold."""
     r = b["reachability"]
     xs, zs = np.array(r["x"]), np.array(r["z"])
     R = np.array(r["reachable"])
+    down = np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
+    grid = np.zeros_like(R)
+    for j, z in enumerate(zs):
+        for i, x in enumerate(xs):
+            if R[j, i] < 0.5:
+                continue
+            T = np.eye(4)
+            T[:3, :3] = down
+            T[:3, 3] = [x, 0.0, z]
+            sols = [s for s in ik.analytic(T) if rb.in_limits(s)]
+            # a pose counts as holdable if any branch inside the limits can hold it
+            grid[j, i] = 2.0 if not any(
+                dynamics.hold_check(s, payload_kg=payload_kg)["can_hold"] for s in sols) else 1.0
+
     fig, ax = plt.subplots(figsize=(6.4, 4.4))
-    ax.imshow(R, origin="lower", extent=[xs[0], xs[-1], zs[0], zs[-1]], aspect="auto",
-              cmap=matplotlib.colors.ListedColormap(["#151b23", TEAL]), vmin=0, vmax=1,
+    ax.imshow(grid, origin="lower", extent=[xs[0], xs[-1], zs[0], zs[-1]], aspect="auto",
+              cmap=matplotlib.colors.ListedColormap(["#151b23", TEAL, AMBER]), vmin=0, vmax=2,
               interpolation="nearest")
     outer = rb.L2 + rb.L3 + rb.L6
     theta = np.linspace(-np.pi, np.pi, 400)
     ax.plot(outer * np.cos(theta), rb.L1 + outer * np.sin(theta), "--", color=MUTED, lw=1,
             label="outer reach %.2f m" % outer)
-    ax.plot(0, rb.L1, "o", color=AMBER, ms=6, label="shoulder")
+    ax.plot(0, rb.L1, "o", color=VIOLET, ms=6, label="shoulder")
+    from matplotlib.patches import Patch
+    handles = [Patch(color=TEAL, label="reachable and holdable"),
+               Patch(color=AMBER, label="reachable, not holdable at %.0f kg" % payload_kg)]
+    ax.legend(handles=handles, loc="lower left", fontsize=8, facecolor=BG, edgecolor=GRID,
+              labelcolor=FG)
     ax.set_xlabel("x (m)")
     ax.set_ylabel("z (m)")
     ax.set_title("Reachable targets, tool pointing straight down")
-    ax.legend(loc="lower left", fontsize=8, facecolor=BG, edgecolor=GRID, labelcolor=FG)
-    ax.text(0.02, 0.96, "%.1f%% of this slice" % (100 * r["fraction"]),
-            transform=ax.transAxes, color=FG, fontsize=9, va="top")
+    holdable = float(np.sum(grid == 1.0)) / max(float(np.sum(grid > 0.5)), 1.0)
+    ax.text(0.02, 0.96, "%.1f%% of the slice reachable, %.0f%% of that holdable at %.0f kg"
+            % (100 * r["fraction"], 100 * holdable, payload_kg),
+            transform=ax.transAxes, color=FG, fontsize=8.5, va="top")
     fig.tight_layout()
     fig.savefig(os.path.join(RES, "reachability.png"), bbox_inches="tight")
     plt.close(fig)
+    return holdable
 
 
 def fig_roundtrip(b):

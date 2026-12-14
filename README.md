@@ -82,13 +82,18 @@ forward-kinematics check of that solution, computed in the browser.
 ## Where it cannot go
 
 <p align="center">
-  <img src="results/reachability.png" alt="reachable targets in a vertical slice with the tool pointing straight down, about a third of the window" width="620">
+  <img src="results/reachability.png" alt="reachable targets in a vertical slice with the tool pointing straight down: teal where the arm can also hold the pose at 2 kg, amber where it can reach but not hold" width="620">
 </p>
 
 The slice is 1.5 m wide and 1.1 m tall at y = 0, with the tool pointing straight down. Only 32.5% of
 it can be reached: the dashed circle is the geometric outer reach, and everything between it and the
 reachable band is lost to the joint limits, mostly the elbow. A planner that treats "inside the
 circle" as "reachable" will spend a lot of time failing.
+
+The amber fringe is the second question. Of the reachable cells, 91% can also be *held* at 2 kg of
+payload, and the 9% that cannot sit at the outer edge, where the arm is stretched out and the
+shoulder is carrying the most. Reach and torque fail in the same direction, but not at the same
+distance, and the figure is drawn from the same code that answers `armlab torque`.
 
 <p align="center">
   <img src="results/roundtrip.png" alt="left: position error histogram at machine precision; right: numeric IK success against the quality of the starting guess" width="100%">
