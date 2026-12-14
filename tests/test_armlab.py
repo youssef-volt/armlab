@@ -346,5 +346,39 @@ def test_the_bench_report_carries_the_blocked_share():
     assert "blocked by the floor or itself" in md
 
 
+def test_levenberg_marquardt_solves_an_easy_pose():
+    # a small offset from home: reachable, well inside the limits, so both numeric solvers find it
+    q_true = np.array([0.15, 0.55, -1.05, 0.0, 0.55, 0.0])
+    assert rb.in_limits(q_true), q_true
+    r = ik.solve_lm(rb.forward(q_true), np.zeros(6))
+    assert r["ok"] and r["reason"] == "converged", r
+    assert r["pos_err"] < 1e-6 and r["rot_err"] < 1e-6, (r["pos_err"], r["rot_err"])
+    assert r["iterations"] > 0
+
+
+def test_levenberg_marquardt_stays_inside_the_joint_limits():
+    # a target well outside the workspace: it must fail honestly and return a clipped configuration
+    T = np.eye(4)
+    T[:3, 3] = [2.0, 0.0, 2.0]
+    r = ik.solve_lm(T, np.zeros(6))
+    assert not r["ok"], r
+    assert rb.in_limits(r["q"]), r["q"]
+    assert r["reason"] in ("at a joint limit", "stalled before tolerance"), r["reason"]
+
+
+def test_the_two_numeric_solvers_land_within_a_few_poses_of_each_other():
+    # neither damping strategy dominates from a zero seed, which is the point of reporting both:
+    # the failure is the seed, not the step rule. Same sample, same start, two solvers.
+    rng = np.random.default_rng(2)
+    dls_ok = lm_ok = 0
+    for _ in range(120):
+        q = rb.random_config(rng, margin=0.05)
+        T = rb.forward(q)
+        dls_ok += 1 if ik.solve_numeric(T, np.zeros(6))["ok"] else 0
+        lm_ok += 1 if ik.solve_lm(T, np.zeros(6))["ok"] else 0
+    assert abs(lm_ok - dls_ok) <= 10, (dls_ok, lm_ok)
+    assert dls_ok > 30, dls_ok      # the sample is not trivially easy
+
+
 if __name__ == "__main__":
     main()

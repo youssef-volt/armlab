@@ -11,6 +11,8 @@
 | joint vector recovered exactly | 2000 of 2000 (100.0%) |
 | joint error where not exact, p99 | 1.30e-12 deg |
 | numeric IK success from zeros | 56.2% |
+| Levenberg-Marquardt success from zeros | 58.2% |
+| Levenberg-Marquardt per solve | 17.57 ms |
 | numeric IK success with 4 restarts | 76.7% |
 | numeric iterations, median | 23.0 |
 | closed form per solve | 0.182 ms |

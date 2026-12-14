@@ -10,6 +10,8 @@ The numeric solver is what you use when the geometry is not this tidy. It is sco
 same poses, so the README can say what the closed form buys in success rate, accuracy and
 time instead of asserting that it is better.
 """
+import math
+
 import numpy as np
 
 from . import robot as rb
@@ -113,6 +115,54 @@ def solve_numeric(T_target, seed, max_iter=200, tol_p=1e-6, tol_r=1e-6, damping=
         np.isclose(q, rb.LIMITS[:, 0], atol=1e-9) | np.isclose(q, rb.LIMITS[:, 1], atol=1e-9))
         else "stalled before tolerance")
     return {"q": q, "iterations": it + 1, "pos_err": dp, "rot_err": dr, "ok": ok, "reason": reason}
+
+
+def solve_lm(T_target, seed, max_iter=200, tol_p=1e-6, tol_r=1e-6, lam0=1e-2):
+    """Levenberg-Marquardt: the same step as damped least squares, with the damping adapting.
+
+    Damped least squares fixes its damping and relies on a line search to stay stable. LM moves the
+    damping instead: a step that lowers the cost is accepted and the damping shrinks (the problem
+    looks locally linear), a step that does not is rejected and the damping grows (it does not). That
+    is the same idea as the line search, spent on a different knob, and the question this function
+    exists to answer is whether the knob matters on this arm.
+    """
+    q = rb.clip(np.asarray(seed, dtype=float))
+    T = rb.forward(q)
+    dp, dr = rb.pose_error(T_target, T)
+    cost = float(np.linalg.norm(np.concatenate([[dp], [dr]])))
+    lam = lam0
+    it = 0
+    while it < max_iter:
+        if dp < tol_p and dr < tol_r:
+            return {"q": q, "iterations": it, "pos_err": dp, "rot_err": dr, "ok": True,
+                    "reason": "converged"}
+        J = rb.jacobian(q)
+        e = np.concatenate([T_target[:3, 3] - T[:3, 3],
+                            rb.rotation_vector(T_target[:3, :3] @ T[:3, :3].T)])
+        accepted = False
+        for _ in range(12):
+            dq = _dls_step(J, e, math.sqrt(lam))   # lam lands on the diagonal, not lam^2
+            n = np.linalg.norm(dq)
+            if n > 0.3:
+                dq *= 0.3 / n
+            q_try = rb.clip(q + dq)
+            T_try = rb.forward(q_try)
+            dp_try, dr_try = rb.pose_error(T_target, T_try)
+            cost_try = float(np.linalg.norm(np.concatenate([[dp_try], [dr_try]])))
+            if cost_try < cost:
+                q, T, dp, dr, cost = q_try, T_try, dp_try, dr_try, cost_try
+                lam = max(lam / 3.0, 1e-9)
+                accepted = True
+                break
+            lam = min(lam * 10.0, 1e6)
+        it += 1
+        if not accepted:
+            break
+    ok = dp < tol_p and dr < tol_r
+    reason = "converged" if ok else ("at a joint limit" if np.any(
+        np.isclose(q, rb.LIMITS[:, 0], atol=1e-9) | np.isclose(q, rb.LIMITS[:, 1], atol=1e-9))
+        else "stalled before tolerance")
+    return {"q": q, "iterations": it, "pos_err": dp, "rot_err": dr, "ok": ok, "reason": reason}
 
 
 def solve(T, seed=None, prefer=None):

@@ -40,9 +40,11 @@ machine.
 | orientation error, worst | 3.0e-11 deg |
 | joint vector recovered exactly (to 1e-6 rad) | 2,000 of 2,000 |
 | numeric IK success from a zero seed | 56.2% |
+| Levenberg-Marquardt success from a zero seed | 58.2% |
 | numeric IK success with 4 restarts | 76.7% |
 | closed form per solve | 0.18 ms |
 | damped least squares per solve | 6.27 ms |
+| Levenberg-Marquardt per solve | 17.6 ms |
 | reachable share of a 1.5 x 1.35 m vertical slice | 37.0% |
 | of that, blocked by the floor or by the arm itself | 9.3% |
 
@@ -51,6 +53,15 @@ number is boring on purpose: it is the control that says the geometry, the branc
 limit handling are right. The interesting numbers are the two next to it. A from-scratch numeric
 solver, seeded at zero, fails nearly half the time on the same poses, and four restarts only get it
 to 76.7%. That is what the closed form buys, measured rather than asserted.
+
+The obvious next question was whether a better numeric solver would close that gap, so the benchmark
+now runs Levenberg-Marquardt beside the fixed-damping solver. It does not close it: 58.2% against
+56.2% on the same 1,000 poses, for 17.6 ms a solve against 6.3. Adaptive damping is not the limiting
+factor here, and the reason is in the failure reasons rather than in the tuning: 417 of the 418
+failures end at a joint limit, where the step is fine and the *path* is wrong. That is a seeding
+problem, which is what the restart number is about, and no amount of damping fixes it. On smaller
+samples the two solvers swap places within a few poses, so the two-point difference is itself close
+to noise, and the honest summary is that LM buys nothing here for triple the time.
 
 ## The demo
 

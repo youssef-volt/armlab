@@ -64,7 +64,7 @@ def roundtrip(n=2000, seed=0, margin=0.05):
     }
 
 
-def numeric(n=1000, seed=0, margin=0.05, start="zeros"):
+def numeric(n=1000, seed=0, margin=0.05, start="zeros", solver="dls"):
     rng = np.random.default_rng(seed + 7)
     iters, pos_err, rot_err, reasons = [], [], [], {}
     ok = 0
@@ -78,7 +78,7 @@ def numeric(n=1000, seed=0, margin=0.05, start="zeros"):
             s0 = rb.random_config(rng)
         else:
             s0 = rb.clip(q + rng.normal(0, start, 6))
-        r = ik.solve_numeric(T, s0)
+        r = (ik.solve_lm if solver == "lm" else ik.solve_numeric)(T, s0)
         reasons[r["reason"]] = reasons.get(r["reason"], 0) + 1
         if r["ok"]:
             ok += 1
@@ -87,7 +87,7 @@ def numeric(n=1000, seed=0, margin=0.05, start="zeros"):
             rot_err.append(r["rot_err"])
     dt = time.perf_counter() - t0
     return {
-        "poses": n, "start": start, "success": ok, "rate": round(ok / n, 4),
+        "poses": n, "start": start, "solver": solver, "success": ok, "rate": round(ok / n, 4),
         "iterations_median": float(np.median(iters)) if iters else None,
         "iterations_p99": _pct(iters, 99) if iters else None,
         "iterations_histogram": dict((str(k), int(v)) for k, v in
@@ -225,6 +225,7 @@ def run(full=True):
     return {
         "roundtrip": roundtrip(n=2000 if full else 200),
         "numeric": numeric(n=1000 if full else 100),
+        "numeric_lm": numeric(n=1000 if full else 100, solver="lm"),
         "seeds": seeds(n=400 if full else 40),
         "numeric_multistart": numeric_multistart(n=300 if full else 40),
         "reachability": reachability(nx=61 if full else 21, nz=49 if full else 15),
@@ -251,6 +252,10 @@ def to_markdown(b):
             r["joint_recovered"], r["poses"], 100 * r["joint_recovered_rate"]),
         "| joint error where not exact, p99 | %.2e deg |" % r["joint_err_p99_deg"],
         "| numeric IK success from zeros | %.1f%% |" % (100 * nu["rate"]),
+        "| Levenberg-Marquardt success from zeros | %s |" % (
+            "%.1f%%" % (100 * b["numeric_lm"]["rate"]) if b.get("numeric_lm") else "not run"),
+        "| Levenberg-Marquardt per solve | %s |" % (
+            "%.2f ms" % b["numeric_lm"]["ms_per_solve"] if b.get("numeric_lm") else "not run"),
         "| numeric IK success with %d restarts | %.1f%% |" % (
             b["numeric_multistart"]["restarts"], 100 * b["numeric_multistart"]["rate"]),
         "| numeric iterations, median | %s |" % nu["iterations_median"],
