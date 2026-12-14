@@ -320,6 +320,8 @@ Circle: 81 points, 0.503 m, feed 0.05 m/s, 10.05 s
 | branch stayed put | yes |
 | joint speeds inside limits | yes |
 | worst joint | 1 at 12% of its limit |
+| tightest clearance | 151 mm (link2-link4 at point 41) |
+| clear of the world | yes |
 ```
 
 Four numbers now, four different questions. The clearance row is the new one: the same path is
