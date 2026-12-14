@@ -555,5 +555,33 @@ def test_a_bad_orientation_is_rejected_rather_than_ignored():
         raise AssertionError("accepted %r as an orientation" % (bad,))
 
 
+def test_a_polyline_counts_each_corner_once_and_reports_per_segment():
+    """A lift, a traverse and a lower: the useful answer is which of them fails."""
+    import numpy as np
+    from armlab import path
+    wps = [[0.30, 0.0, 0.10], [0.30, 0.0, 0.30], [0.10, 0.0, 0.30]]
+    pts, edges = path.polyline(wps, per_segment=11)
+    assert len(pts) == 21, len(pts)
+    assert edges == [(0, 10), (11, 20)], edges
+    assert not np.allclose(pts[10], pts[11]), "the corner must not be repeated"
+    assert np.allclose(pts[10], wps[1])
+    r = path.follow(pts, margin=0.01, orientation="down")
+    rows = path.by_segment(r, edges)
+    assert [row["segment"] for row in rows] == [1, 2]
+    assert sum(row["points"] for row in rows) == len(pts)
+    assert all(row["min_clearance_m"] is not None for row in rows)
+    md = path.segments_markdown(rows)
+    assert "segment" in md and ("run end to end" in md or "segments fail" in md)
+
+
+def test_a_polyline_needs_two_waypoints():
+    from armlab import path
+    try:
+        path.polyline([[0.3, 0.0, 0.1]])
+    except ValueError:
+        return
+    raise AssertionError("a single waypoint was accepted as a polyline")
+
+
 if __name__ == "__main__":
     main()

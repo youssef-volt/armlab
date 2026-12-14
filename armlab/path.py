@@ -45,6 +45,46 @@ def circle(centre, radius, n=101, plane="xy", phase=0.0):
 DOWN = np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
 
 
+def polyline(waypoints, per_segment=21):
+    """Straight segments through a list of waypoints, with the shared corner counted once.
+
+    A pick-and-place move is rarely one line: it is a lift, a traverse and a lower, and the question
+    is which of those three fails. Concatenating the segments into one point list and following it is
+    the same computation `follow` already does, but the corners repeat, so the duplicate is dropped
+    and the returned segment boundaries are indices into the list this returns.
+    """
+    pts = []
+    edges = []
+    wp = [np.asarray(w, dtype=float) for w in waypoints]
+    if len(wp) < 2:
+        raise ValueError("a polyline needs at least two waypoints")
+    for k in range(len(wp) - 1):
+        seg = line(wp[k], wp[k + 1], n=per_segment)
+        if pts:
+            seg = seg[1:]                       # the corner is already the previous segment's end
+        edges.append((len(pts), len(pts) + len(seg) - 1))
+        pts.extend(seg)
+    return pts, edges
+
+
+def by_segment(result, edges):
+    """Per-segment slice of a ``follow`` result: the point range, and what went wrong inside it."""
+    out = []
+    for k, (a, b) in enumerate(edges):
+        clears = result["clearances_m"][a:b + 1]
+        blocked = [i for i in result["blocked"] if a <= i <= b]
+        unreachable = [i for i in result["unreachable"] if a <= i <= b]
+        out.append({
+            "segment": k + 1, "from_point": a + 1, "to_point": b + 1,
+            "points": b - a + 1,
+            "min_clearance_m": min(clears) if clears else None,
+            "blocked_points": len(blocked),
+            "unreachable_points": len(unreachable),
+            "ok": not blocked and not unreachable,
+        })
+    return out
+
+
 def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None,
            orientation=None):
     """Solve every point with the previous joint vector as the preferred branch.
@@ -156,4 +196,24 @@ def to_markdown(kind, result):
         lines.append("")
         lines.append("At this feed the path is faster than the joints can move, so the timing has to "
                      "be slowed to about %.2f m/s." % (result["feed_mps"] / result["worst_ratio"]))
+    return "\n".join(lines)
+
+
+def segments_markdown(rows):
+    lines = ["| segment | points | tightest clearance | blocked | unreachable | verdict |",
+             "| --- | --- | --- | --- | --- | --- |"]
+    for r in rows:
+        lines.append("| %d | %d to %d | %.0f mm | %d | %d | %s |" % (
+            r["segment"], r["from_point"], r["to_point"], 1000 * r["min_clearance_m"],
+            r["blocked_points"], r["unreachable_points"], "ok" if r["ok"] else "fails"))
+    bad = [r for r in rows if not r["ok"]]
+    lines.append("")
+    if bad:
+        lines.append("%d of %d segments fail: %s. The point counts are into the same list the "
+                     "summary above describes, so a failing segment can be looked up there." % (
+                         len(bad), len(rows),
+                         ", ".join("segment %d" % r["segment"] for r in bad)))
+    else:
+        lines.append("All %d segments run end to end. The corner between two segments is one point, "
+                     "not two, so the joint step across it is checked like any other." % len(rows))
     return "\n".join(lines)

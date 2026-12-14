@@ -392,6 +392,26 @@ That last one is worth a second look, because it is the only number here that a 
   which is the point of the table above, where ten times the feed is.</sub>
 </p>
 
+A real move is rarely one line. `--waypoints` follows straight segments through a list of points and
+reports each segment separately, which is the difference between "this move fails" and "the traverse
+fails, the lift is fine":
+
+```bash
+python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 11 --margin 0.01 --down
+```
+
+```
+| segment | points | tightest clearance | blocked | unreachable | verdict |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 1 to 11 | 98 mm | 0 | 0 | ok |
+| 2 | 12 to 21 | 71 mm | 0 | 0 | ok |
+```
+
+The corner between two segments is one point, not two, so the joint step across it is checked like
+any other step - a path that turns sharply shows up in the largest-joint-step row above, not as a
+hidden discontinuity. The point counts index the same list the summary describes, so a failing
+segment can be looked up in it.
+
 A path that leaves the workspace is reported rather than clipped. A line from 0.30 m out to 0.62 m
 on the same axis is out of reach for 38 of its 101 points, the maximum distance from the commanded
 path is 0.108 m, and the joints are still returned for every point so the failure is visible in the
@@ -560,9 +580,10 @@ python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1
 python3 -m armlab torque --payload-sweep
 python3 -m armlab dyn --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
 python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81 --margin 0.02
+python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 11 --margin 0.01 --down
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 49 tests, no pytest needed
+python3 tests/test_armlab.py     # 51 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
