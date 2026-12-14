@@ -291,6 +291,34 @@ def fig_time_scaling():
     plt.close(fig)
 
 
+def fig_dyn_move():
+    """Peak torque on every joint along one fast move, against the joint limits."""
+    path = os.path.join(RES, "dyn_move.json")
+    if not os.path.exists(path):
+        return
+    with open(path) as fh:
+        d = json.load(fh)
+    ts = np.array([s["t"] for s in d["samples"]])
+    tau = np.array([s["torque"] for s in d["samples"]])
+    limits = np.array(d["limits"])
+    fig, ax = plt.subplots(figsize=(7.6, 4.0))
+    colours = [TEAL, AMBER, VIOLET]
+    for i in range(3):
+        ax.plot(ts, tau[:, i], color=colours[i], lw=2.0, label="joint %d" % (i + 1))
+        ax.axhline(limits[i], color=colours[i], ls=":", lw=1.1)
+        ax.axhline(-limits[i], color=colours[i], ls=":", lw=1.1)
+    ax.axhline(0.0, color=GRID, lw=0.8)
+    ax.set_xlabel("time (s)")
+    ax.set_ylabel("joint torque (N*m)")
+    ax.set_title("torque along a %.2f s move: solid is asked, dotted is the limit"
+                 % d["duration_s"])
+    ax.legend(fontsize=8, ncol=3, facecolor=BG, edgecolor=GRID, labelcolor=FG, loc="lower right")
+    ax.grid(alpha=0.25)
+    fig.tight_layout()
+    fig.savefig(os.path.join(RES, "dyn_move.png"), bbox_inches="tight")
+    plt.close(fig)
+
+
 def main():
     b = load()
     fig_poses()
@@ -298,6 +326,7 @@ def main():
     fig_roundtrip(b)
     fig_singularity(b)
     fig_time_scaling()
+    fig_dyn_move()
     fig_animation()
     print("figures rebuilt from", os.path.join(RES, "bench.json"))
 

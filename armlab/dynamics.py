@@ -118,3 +118,171 @@ def to_markdown(q, result):
         "yes" if result["can_hold"] else "no", result["worst_joint"] + 1,
         100 * result["worst_usage"]))
     return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------------------
+# The moving half: mass matrix, velocity term, inverse dynamics.
+# --------------------------------------------------------------------------------------
+
+#: each moving link as a slender rod along its own x axis: (m L^2/12) about y and z, nothing
+#: about its own length. The two wrist bodies are short enough to be treated as lumps.
+def _link_inertia(mass, length):
+    return np.diag([0.0, mass * length * length / 12.0, mass * length * length / 12.0])
+
+
+def _lump_inertia(mass, radius=0.02):
+    i = 0.4 * mass * radius * radius
+    return np.diag([i, i, i])
+
+
+def _links(q, masses=None, payload_kg=0.0):
+    """Per moving link: mass, centre of mass, carrier joint count, world rotation, local inertia.
+
+    Carrier joint count is how many joints sit between the base and the link, which is also the
+    number of Jacobian columns that can move it.
+    """
+    masses = MASSES if masses is None else np.asarray(masses, dtype=float).copy()
+    if payload_kg:
+        masses = np.array(masses, dtype=float)
+        masses[-1] += payload_kg
+    out, _ = rb.frames(q)
+    pts = com_points(q)
+    frames = [out[3], out[5], out[7], out[9]]          # upper arm, forearm, wrist housing, tool
+    lengths = [rb.L2, rb.L3, 0.04, 0.02]
+    # upper arm hangs off joints 1-2, forearm 1-3, wrist housing 1-4, and the tool off all six:
+    # joint 6 spins it, and a body with no inertia about the axis it spins about would make the
+    # mass matrix singular.
+    carriers = [2, 3, 4, 6]
+    links = []
+    for k, (m, p, T, L, c) in enumerate(zip(masses[1:], pts[1:], frames, lengths, carriers)):
+        R = T[:3, :3]
+        local = _link_inertia(m, L) if k <= 1 else _lump_inertia(m, L)
+        links.append({"mass": float(m), "com": p, "carrier": c, "R": R,
+                      "inertia_local": local, "inertia_world": R @ local @ R.T})
+    return links
+
+
+def _axes(q):
+    out, _ = rb.frames(q)
+    return [(out[1], [0, 0, 1]), (out[3], [0, 1, 0]), (out[5], [0, 1, 0]),
+            (out[7], [0, 0, 1]), (out[8], [0, 1, 0]), (out[9], [0, 0, 1])]
+
+
+def _jacobians(q, point, carrier):
+    """Linear and angular Jacobians of a point carried by the first `carrier` joints."""
+    Jv = np.zeros((3, 6))
+    Jw = np.zeros((3, 6))
+    for i, (T, ax) in enumerate(_axes(q)[:min(carrier, 6)]):
+        w = T[:3, :3] @ np.array(ax, dtype=float)
+        Jv[:, i] = np.cross(w, point - T[:3, 3])
+        Jw[:, i] = w
+    return Jv, Jw
+
+
+def inertia_matrix(q, masses=None, payload_kg=0.0, with_link_inertia=True):
+    """Joint-space mass matrix M(q): the kinetic energy is 0.5 qd^T M qd.
+
+    Sum of Jv^T m Jv (a point mass on every centre of mass) and Jw^T (R I R^T) Jw (the link's
+    own inertia about its own centre). The second term is what makes the wrist joints cost
+    anything at all: as point masses they are nearly free.
+    """
+    M = np.zeros((6, 6))
+    for link in _links(q, masses, payload_kg):
+        Jv, Jw = _jacobians(q, link["com"], link["carrier"])
+        M += link["mass"] * (Jv.T @ Jv)
+        if with_link_inertia:
+            M += Jw.T @ link["inertia_world"] @ Jw
+    return 0.5 * (M + M.T)
+
+
+def _dM_dq(q, masses=None, payload_kg=0.0, h=1e-6):
+    """dM/dq_k for each joint, by central differences. Twelve mass matrices, all cheap."""
+    grads = []
+    for k in range(6):
+        qp = np.array(q, dtype=float); qp[k] += h
+        qm = np.array(q, dtype=float); qm[k] -= h
+        grads.append((inertia_matrix(qp, masses, payload_kg) -
+                      inertia_matrix(qm, masses, payload_kg)) / (2 * h))
+    return grads
+
+
+def coriolis(q, qd, masses=None, payload_kg=0.0):
+    """C(q, qd) qd, the velocity term, from the Christoffel symbols of M(q).
+
+    No separate Coriolis derivation to get wrong: the symbols are read off the derivatives of
+    the mass matrix, so the energy bookkeeping is consistent by construction.
+    """
+    qd = np.asarray(qd, dtype=float)
+    grads = _dM_dq(q, masses, payload_kg)
+    c = np.zeros(6)
+    for i in range(6):
+        for j in range(6):
+            if qd[j] == 0.0:
+                continue
+            for k in range(6):
+                if qd[k] == 0.0:
+                    continue
+                g = 0.5 * (grads[k][i, j] + grads[j][i, k] - grads[i][j, k])
+                c[i] += g * qd[j] * qd[k]
+    return c
+
+
+def potential_gradient(q, masses=None, payload_kg=0.0):
+    """dP/dq, the gravity term of the equations of motion.
+
+    `gravity_torque` returns the generalised force gravity applies, which is minus this, so a
+    joint asked to hold still needs its negative. The magnitudes in the statics table are the
+    same either way; the sign is the convention.
+    """
+    return -gravity_torque(q, masses, payload_kg)
+
+
+def inverse_dynamics(q, qd, qdd, masses=None, payload_kg=0.0):
+    """Actuator torque for a motion: M(q) qdd + C(q, qd) qd + dP/dq."""
+    q = np.asarray(q, dtype=float)
+    qd = np.asarray(qd, dtype=float)
+    qdd = np.asarray(qdd, dtype=float)
+    M = inertia_matrix(q, masses, payload_kg)
+    return M @ qdd + coriolis(q, qd, masses, payload_kg) + potential_gradient(q, masses, payload_kg)
+
+
+def kinetic_energy(q, qd, masses=None, payload_kg=0.0):
+    qd = np.asarray(qd, dtype=float)
+    return 0.5 * float(qd @ inertia_matrix(q, masses, payload_kg) @ qd)
+
+
+def potential_energy(q, masses=None, payload_kg=0.0):
+    """Gravitational energy, with the base plane as zero."""
+    return float(sum(link["mass"] * G * link["com"][2]
+                     for link in _links(q, masses, payload_kg)))
+
+
+def torque_along_move(q0, q1, samples=101, payload_kg=0.0, limits=None):
+    """Peak torque on every joint along a rest-to-rest move, against the joint limits.
+
+    The trajectory is the trapezoidal one from `timing.move`, differentiated numerically for
+    the velocity and acceleration the inverse dynamics needs.
+    """
+    from . import timing
+    limits = TORQUE_LIMITS if limits is None else np.asarray(limits, dtype=float)
+    mv = timing.move(q0, q1, samples=samples)
+    ts = np.asarray(mv["t"], dtype=float)
+    qs = np.asarray(mv["q"], dtype=float)
+    if len(ts) < 3:
+        return {"duration_s": 0.0, "peak_torque": np.zeros(6).tolist(),
+                "limits": limits.tolist(), "peak_usage": 0.0, "worst_joint": 0,
+                "can_move": True, "samples": []}
+    qd = np.gradient(qs, ts, axis=0)
+    qdd = np.gradient(qd, ts, axis=0)
+    taus, usage = [], []
+    for i in range(len(ts)):
+        tau = inverse_dynamics(qs[i], qd[i], qdd[i], payload_kg=payload_kg)
+        taus.append(tau.tolist())
+        usage.append((np.abs(tau) / limits).tolist())
+    peak = np.max(np.abs(np.asarray(taus)), axis=0)
+    use = np.max(np.asarray(usage), axis=0)
+    return {"duration_s": float(mv["duration_s"]), "peak_torque": peak.tolist(),
+            "limits": limits.tolist(), "peak_usage": float(np.max(use)),
+            "worst_joint": int(np.argmax(use)), "can_move": bool(np.all(use <= 1.0)),
+            "samples": [{"t": float(ts[i]), "torque": taus[i], "usage": usage[i]}
+                        for i in range(len(ts))]}

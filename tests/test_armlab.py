@@ -164,6 +164,67 @@ def test_payload_raises_the_torque_and_lowers_the_holdable_set():
     assert free["rate"] > 0.99
 
 
+def test_inertia_matrix_is_symmetric_and_positive_definite():
+    rng = np.random.default_rng(3)
+    for _ in range(20):
+        q = rb.random_config(rng, margin=0.05)
+        M = dynamics.inertia_matrix(q)
+        assert np.allclose(M, M.T), q
+        assert np.linalg.eigvalsh(M).min() > 0.0, (q, np.linalg.eigvalsh(M).min())
+
+
+def test_kinetic_energy_matches_a_numeric_derivative():
+    # with the link inertias switched off the mass matrix is point masses only, so the kinetic
+    # energy must equal 0.5 m |dp/dt|^2 summed over the centres of mass, differenced directly.
+    rng = np.random.default_rng(4)
+    q = rb.random_config(rng, margin=0.05)
+    qd = rng.normal(size=6) * 0.4
+    h = 1e-6
+    qp, qm = q + h * qd, q - h * qd
+    pts_p, pts_m = dynamics.com_points(qp), dynamics.com_points(qm)
+    masses = dynamics.MASSES[1:]
+    numeric = 0.5 * sum(m * float(np.sum(((pp - pm) / (2 * h)) ** 2))
+                        for m, pp, pm in zip(masses, pts_p[1:], pts_m[1:]))
+    analytic = 0.5 * float(qd @ dynamics.inertia_matrix(q, with_link_inertia=False) @ qd)
+    assert abs(analytic - numeric) < 1e-6 * max(1.0, numeric), (analytic, numeric)
+
+
+def test_static_case_is_the_holding_torque():
+    # holding still, the actuator supplies minus the force gravity applies, which is dP/dq
+    rng = np.random.default_rng(5)
+    for _ in range(5):
+        q = rb.random_config(rng, margin=0.05)
+        tau = dynamics.inverse_dynamics(q, np.zeros(6), np.zeros(6))
+        assert np.allclose(tau, -dynamics.gravity_torque(q), atol=1e-12)
+        assert np.allclose(np.abs(tau), np.abs(dynamics.gravity_torque(q)), atol=1e-12)
+
+
+def test_free_fall_conserves_energy_and_converges():
+    # no torque applied: qdd = M^-1 (-C qd + gravity force). If the mass matrix, the velocity
+    # term and the gravity term were inconsistent, the total energy would drift and would not
+    # shrink when the step shrinks. Both are checked: small drift, and halving dt halves it.
+    q0 = np.array([0.0, -0.6, 0.9, 0.0, 0.0, 0.0])
+
+    def drift(dt, duration=0.3):
+        q, qd = q0.copy(), np.zeros(6)
+        e0 = dynamics.kinetic_energy(q, qd) + dynamics.potential_energy(q)
+        worst = 0.0
+        for _ in range(int(duration / dt)):
+            M = dynamics.inertia_matrix(q)
+            qdd = np.linalg.solve(M, -dynamics.coriolis(q, qd)
+                                  + dynamics.gravity_torque(q))
+            qd = qd + qdd * dt
+            q = q + qd * dt
+            worst = max(worst, abs(dynamics.kinetic_energy(q, qd)
+                                   + dynamics.potential_energy(q) - e0))
+        return e0, worst
+
+    e0, coarse = drift(2e-3)
+    _, fine = drift(1e-3)
+    assert coarse < 0.02 * abs(e0), (coarse, e0)
+    assert fine < 0.65 * coarse, (coarse, fine)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

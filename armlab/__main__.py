@@ -67,9 +67,52 @@ def cmd_timing(args):
         print("  %d     %8.3f   %6.3f   %7.1f%%" % (i + 1, peak, lim,
                                                     100.0 * (1.0 - peak / lim) if lim else 0.0))
     print("")
-    print("All limits respected: %s. Kinematics only: no torque, no inertia, no gravity, so a "
-          "move that fits these limits can still be impossible for the motor." % r["within_limits"])
+    print("All limits respected: %s. This is the timing half only: `armlab dyn --move` runs the "
+          "same move through the inverse dynamics to say whether the motors can make it."
+          % r["within_limits"])
     return r
+
+
+def cmd_dyn(args):
+    """Torque along a move: inertia and velocity, not just gravity."""
+    if args.move:
+        q0 = np.array(args.move[:6], dtype=float)
+        q1 = np.array(args.move[6:], dtype=float)
+        r = dynamics.torque_along_move(q0, q1, samples=args.samples, payload_kg=args.payload)
+        if args.json:
+            print(json.dumps(r, indent=1))
+            return r
+        print("Move from %s to %s" % ("  ".join("%+.2f" % v for v in q0),
+                                      "  ".join("%+.2f" % v for v in q1)))
+        print("Duration %.3f s on the trapezoidal profile, %d samples." % (r["duration_s"], args.samples))
+        print("")
+        print("joint   peak torque   limit   usage")
+        for i, (t, lim, u) in enumerate(zip(r["peak_torque"], r["limits"],
+                                            np.abs(r["peak_torque"]) / np.array(r["limits"]))):
+            print("  %d     %9.3f   %6.3f   %6.1f%%" % (i + 1, t, lim, 100 * u))
+        print("")
+        print("Worst joint %d at %.0f%% of its limit. The move fits the torque limits: %s."
+              % (r["worst_joint"] + 1, 100 * r["peak_usage"], "yes" if r["can_move"] else "no"))
+        print("Masses, inertias and torque limits are assumed, not measured. No friction, no "
+              "motor dynamics, no controller.")
+        return r
+    q = np.array(args.q or [0.0] * 6, dtype=float)
+    qd = np.array(args.qd or [0.0] * 6, dtype=float)
+    qdd = np.array(args.qdd or [0.0] * 6, dtype=float)
+    tau = dynamics.inverse_dynamics(q, qd, qdd, payload_kg=args.payload)
+    out = {"q": q.tolist(), "qd": qd.tolist(), "qdd": qdd.tolist(), "torque": tau.tolist(),
+           "limits": dynamics.TORQUE_LIMITS.tolist()}
+    if args.json:
+        print(json.dumps(out, indent=1))
+        return out
+    print("Pose: %s" % "  ".join("%+.2f" % v for v in q))
+    print("")
+    print("joint   torque (N*m)   limit   usage")
+    for i, (t, lim) in enumerate(zip(tau, dynamics.TORQUE_LIMITS)):
+        print("  %d     %+9.3f   %6.3f   %6.1f%%" % (i + 1, t, lim, 100 * abs(t) / lim))
+    print("")
+    print("M(q) qdd + C(q, qd) qd + dP/dq, with masses and inertias assumed, not measured.")
+    return out
 
 
 def cmd_torque(args):
@@ -82,8 +125,8 @@ def cmd_torque(args):
             print("| %.1f kg | %.1f%% of %d | %.0f%% |" % (
                 r["payload_kg"], 100 * r["rate"], r["poses"], 100 * r["worst_usage"]))
         print("")
-        print("Masses and torque limits are assumed, not measured. Holding still only: no inertia, "
-              "no velocity term, no friction.")
+        print("Masses and torque limits are assumed, not measured. Holding still only: for a "
+              "moving check use `armlab dyn --move`.")
         return rows
     q = np.array(args.q, dtype=float)
     r = dynamics.hold_check(q, payload_kg=args.payload)
@@ -148,6 +191,16 @@ def main(argv=None):
     tq.add_argument("--json", action="store_true")
     tq.set_defaults(func=cmd_torque)
 
+    d = sub.add_parser("dyn", help="torque along a motion: inertia, velocity term, gravity")
+    d.add_argument("--q", type=float, nargs=6)
+    d.add_argument("--qd", type=float, nargs=6)
+    d.add_argument("--qdd", type=float, nargs=6)
+    d.add_argument("--move", type=float, nargs=12, metavar="Q",
+                   help="twelve numbers: start pose then end pose, checked along the move")
+    d.add_argument("--samples", type=int, default=101)
+    d.add_argument("--payload", type=float, default=0.0)
+    d.add_argument("--json", action="store_true")
+    d.set_defaults(func=cmd_dyn)
     b = sub.add_parser("bench", help="re-run the measurements and write results/")
     b.add_argument("--quick", action="store_true")
     b.set_defaults(func=cmd_bench)

@@ -228,17 +228,71 @@ then to 10%. That is the useful shape of the answer: the reach map above is the 
 light tool, and the torque limits take over for a heavy one.
 
 Masses, centres of mass and torque limits are **assumed** for an arm this size, not measured, and
-this is statics only: no inertia, no velocity term, no friction, so it says nothing about how fast
-the arm can make these moves.
+this table is statics: no inertia and no velocity term. The section below adds those, so the same
+question can be asked about a moving arm.
+
+## What a move costs
+
+Holding still is half the question. The other half is what the motors pay while the arm moves, and
+that needs three more terms: the mass matrix, the velocity term, and the two together with gravity.
+
+```bash
+python3 -m armlab dyn --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
+```
+
+```
+Duration 0.467 s on the trapezoidal profile, 101 samples.
+
+joint   peak torque   limit   usage
+  1         2.369   12.000     19.7%
+  2         5.521   12.000     46.0%
+  3         1.553    6.000     25.9%
+  4         0.010    1.200      0.8%
+  5         0.022    1.200      1.9%
+  6         0.000    1.200      0.0%
+```
+
+The mass matrix is the sum of `J_v^T m J_v` over the centres of mass and `J_w^T (R I R^T) J_w` over
+the links' own inertia, so the wrist joints stop being free: as point masses they cost nothing, and
+a link spinning about its own axis is exactly what a point mass cannot describe. The velocity term
+is not derived separately. It is read off the Christoffel symbols of the mass matrix by central
+differences, which means the energy bookkeeping is consistent with the mass matrix by construction
+rather than by a second derivation that could disagree with the first.
+
+That consistency is what the tests check, and it is the only reason to trust any of the numbers
+above. With no torque applied at all, `M qdd = -C qd + gravity` has to conserve energy: the total
+drifts by 0.84% of the starting value at a 2 ms step over a 0.3 s swing, and halving the step
+halves the drift, which is what a consistent model integrated with a first-order scheme looks like. The
+static case has to reduce to the gravity torque, which it does to 1e-12. And with the link inertia
+switched off, the kinetic energy from `M` has to equal `0.5 m |dp/dt|^2` summed over the centres of
+mass with the velocity differenced directly, which it does to 1e-6.
+
+<p align="center">
+  <img src="results/dyn_move.png" alt="joint torque against time for joints 1, 2 and 3 along a 0.47 s move, with each joint's torque limit as a dotted line: joint 2 peaks at 5.5 N*m against a 12 N*m limit" width="860">
+</p>
+
+<p align="center">
+  <sub>One move, 0.47 s, from the zero pose to a reach. Solid is the torque the inverse dynamics
+  asks for, dotted is each joint's limit. Joint 2 peaks at 5.5 N*m against a 12 N*m limit, and the
+  plateaus are the three phases of the trapezoidal profile: accelerate, cruise, decelerate.</sub>
+</p>
+
+The number that matters is the gap between this and the statics table. Walk the same path over 15 s
+and the peak on joint 2 is 4.5 N*m, all of it gravity; at 0.47 s the peak is 5.5 N*m, so a fifth of
+the shoulder torque on this move is the arm's own inertia rather than its weight. That is the part
+statics cannot see, and it is the part that grows if the move is made faster.
 
 ## Limits
 
 - **Geometry, not hardware.** Link lengths are round numbers in the range of a small industrial arm.
   Nothing here was measured from a real machine, and the closed form depends on the spherical wrist:
   an arm with an offset wrist (a UR5, say) needs a different derivation.
-- **No dynamics beyond statics.** Gravity torque against assumed torque limits is computed, and
-  velocities and accelerations are limited by the time-scaling layer, but there is no inertia
-  matrix, no Coriolis term and no friction, so nothing here predicts how fast a move can be made.
+- **Dynamics, but no friction and no motors.** The mass matrix, the velocity term and gravity are
+  there, so a move's torque can be checked against the limits, but there is no friction, no gearbox,
+  no motor torque-speed curve and no controller. A move that fits the torque limits is not yet a
+  move a real drive can track.
+- **The inertias are as assumed as the masses.** Each link is a slender rod of its own length about
+  its centre of mass, and the two wrist bodies are lumps. Nothing was measured.
 - **No collision.** The arm is a chain of segments and the world is empty.
 - **Box limits.** Real limits are not independent boxes; they are coupled by cable routing and
   self-collision.
@@ -258,7 +312,8 @@ python3 -m armlab fk 0 0.4 -0.9 0 0.6 0
 python3 -m armlab reach --n 61
 python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1
 python3 -m armlab torque --payload-sweep
-python3 tests/test_armlab.py     # 15 tests, no pytest needed
+python3 -m armlab dyn --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
+python3 tests/test_armlab.py     # 19 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
@@ -272,9 +327,9 @@ The benchmark takes about 25 seconds and needs numpy and matplotlib, nothing els
 armlab/robot.py            geometry, forward kinematics twice, Jacobian, joint limits
 armlab/ik.py               closed form (8 branches), damped least squares, branch choice
 armlab/timing.py           time scaling: trapezoidal profile under per-joint speed and acceleration limits
-armlab/dynamics.py         gravity torque against assumed joint torque limits, and the payload sweep
+armlab/dynamics.py         gravity torque, mass matrix, velocity term, inverse dynamics, payload sweep
 armlab/bench.py            the measurements: round trip, seeds, reachability, singularity, timing
-armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque
+armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque, dyn
 demo/engine.js             the same kinematics in JavaScript, used by the page
 demo/index.html            the interactive page, no build step
 results/bench.json         every number in this README, with the poses behind it
