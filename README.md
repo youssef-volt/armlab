@@ -126,6 +126,25 @@ path that passes through a stretched configuration the manipulability dips and t
 climbs at the same step. The start-guess panel is the same story from the other side: give it a seed
 within 0.1 rad of the answer and it converges 96.5% of the time, give it zeros and it manages 56.2%.
 
+The closed form has the same singularity from the other side, and until now it was handled only well
+enough not to divide by zero. At a wrist pitch of zero the two rolls become one rotation: only
+`q4 + q6` is fixed, and any split between them describes the same pose. The decomposition used to
+answer `q4 = 0` always, so solving for a pose the arm was already holding could hand back a joint
+vector that is exact and still not the configuration the arm is in.
+
+| how the pose was solved | joint vector returned | position error | distance from the held joint |
+| --- | --- | --- | --- |
+| held, and given as the preferred branch | `0.4, 0.6, -0.9, 0.7, 0.0, 0.5` | 8e-17 m | 0.00 rad |
+| from zeros | `0.4, 0.6, -0.9, 0.0, 0.0, 1.2` | 8e-17 m | 0.70 rad |
+
+Both rows solve the same pose to machine precision, which is what makes the first the right answer
+for a controller and the second a surprise. The decomposition now takes the preferred joint
+vector and splits the free rotation to match it, so the arm keeps the joint it was using; with no
+preferred branch the old `q4 = 0` answer is still what comes out, and every other number in this file
+is unchanged.
+
+
+
 ## Method
 
 **Forward kinematics, twice.** `robot.forward` multiplies the frame chain: base rotation, 120 mm
@@ -512,7 +531,7 @@ python3 -m armlab dyn --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
 python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81 --margin 0.02
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 42 tests, no pytest needed
+python3 tests/test_armlab.py     # 45 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

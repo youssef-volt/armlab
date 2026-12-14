@@ -17,8 +17,14 @@ import numpy as np
 from . import robot as rb
 
 
-def _zyz(R):
-    """R = Rz(a) Ry(b) Rz(c) -> two (a, b, c) branches."""
+def _zyz(R, prefer=None):
+    """R = Rz(a) Ry(b) Rz(c) -> two (a, b, c) branches.
+
+    At the wrist singularity (b = 0 or pi) the two rolls are one rotation: only a + c is determined,
+    and any split between them describes the same pose. ``prefer`` is the previous joint vector, and
+    its (q4, q6) pair decides the split, so a path that crosses the singularity keeps the joint it
+    was already using instead of lurching to the a = 0 parameterisation.
+    """
     M = R
     sb = np.hypot(M[0, 2], M[1, 2])
     out = []
@@ -29,10 +35,11 @@ def _zyz(R):
         out.append((a, b, c))
         out.append((a + np.pi, -b, c + np.pi))
     else:
-        # wrist pitch at zero: the two rolls are one rotation, pick a = 0
-        a = 0.0
-        c = np.arctan2(-M[0, 1], M[0, 0]) if M[2, 2] > 0 else np.arctan2(M[0, 1], -M[0, 0])
+        # wrist pitch at zero: only a + c is determined, so the split is a free choice
+        total = np.arctan2(-M[0, 1], M[0, 0]) if M[2, 2] > 0 else np.arctan2(M[0, 1], -M[0, 0])
         b = 0.0 if M[2, 2] > 0 else np.pi
+        a = 0.0 if prefer is None else float(prefer[3])
+        c = total - a
         out.append((a, b, c))
         out.append((a + np.pi, b, c + np.pi))
     return out
@@ -42,8 +49,13 @@ def wrap(a):
     return (a + np.pi) % (2 * np.pi) - np.pi
 
 
-def analytic(T):
-    """Every exact joint solution for a tool pose, before joint limits are applied."""
+def analytic(T, prefer=None):
+    """Every exact joint solution for a tool pose, before joint limits are applied.
+
+    ``prefer`` is the previous joint vector, used only to fix the free split at a wrist singularity;
+    with ``None`` the singular branch uses a = 0, which is what every result committed before this
+    used.
+    """
     T = np.asarray(T, dtype=float)
     p = T[:3, 3]
     R = T[:3, :3]
@@ -65,7 +77,7 @@ def analytic(T):
                                                    rb.L2 + rb.L3 * np.cos(theta3))
             R03 = rb.rz(theta1)[:3, :3] @ rb.ry(theta2)[:3, :3] @ rb.ry(theta3)[:3, :3]
             R36 = R03.T @ R
-            for a, b, c in _zyz(R36):
+            for a, b, c in _zyz(R36, prefer):
                 q = wrap(np.array([theta1, theta2, theta3, a, b, c]))
                 if not any(np.abs(wrap(q - s)).max() < 1e-9 for s in sols):
                     sols.append(q)
@@ -179,7 +191,7 @@ def solve(T, seed=None, prefer=None, numeric_fallback=True):
     """
     seed = np.zeros(6) if seed is None else np.asarray(seed, dtype=float)
     prefer = seed if prefer is None else np.asarray(prefer, dtype=float)
-    sols = [s for s in analytic(T) if rb.in_limits(s)]
+    sols = [s for s in analytic(T, prefer=prefer) if rb.in_limits(s)]
     if sols:
         best = min(sols, key=lambda s: np.linalg.norm(wrap(s - prefer)))
         dp, dr = rb.pose_error(T, rb.forward(best))

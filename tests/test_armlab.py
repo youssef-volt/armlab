@@ -453,5 +453,49 @@ def test_the_numeric_fallback_off_gives_the_same_verdict_and_is_faster():
     assert quick < 0.5 * (time.time() - t0), (quick, time.time() - t0)
 
 
+def test_a_wrist_singular_pose_keeps_the_joint_it_was_holding():
+    """At q5 = 0 only q4 + q6 is fixed, and the split used to be a = 0 whatever the arm held."""
+    import numpy as np
+    from armlab import ik, robot as rb
+    q0 = np.array([0.4, 0.6, -0.9, 0.7, 0.0, 0.5])
+    T = rb.forward(q0)
+    kept = ik.solve(T, seed=q0, prefer=q0)
+    assert np.abs(ik.wrap(kept["q"] - q0)).max() < 1e-9, kept["q"]
+    assert kept["pos_err"] < 1e-12 and kept["rot_err"] < 1e-12
+    # a seed far from the answer still lands on the a = 0 parameterisation, 0.7 rad away here:
+    # both are exact solutions of the same pose, which is the whole point
+    plain = ik.solve(T, seed=np.zeros(6))
+    assert abs(ik.wrap(plain["q"][3] - q0[3])) > 0.5, plain["q"]
+    assert plain["pos_err"] < 1e-12
+
+
+def test_the_singular_split_follows_the_preference_and_not_the_seed():
+    """A different preferred q4 must give a different, still exact, split of the same pose."""
+    import numpy as np
+    from armlab import ik, robot as rb
+    q0 = np.array([0.4, 0.6, -0.9, 0.7, 0.0, 0.5])
+    T = rb.forward(q0)
+    a = ik.solve(T, seed=q0, prefer=np.array([0.4, 0.6, -0.9, 0.2, 0.0, 1.0]))
+    b = ik.solve(T, seed=q0, prefer=np.array([0.4, 0.6, -0.9, -0.9, 0.0, 2.1]))
+    assert abs(ik.wrap(a["q"][3] - 0.2)) < 1e-9, a["q"]
+    assert abs(ik.wrap(b["q"][3] + 0.9)) < 1e-9, b["q"]
+    assert abs(a["q"][3] - b["q"][3]) > 1.0
+    for r in (a, b):
+        assert r["pos_err"] < 1e-12 and r["rot_err"] < 1e-12
+
+
+def test_the_singular_branch_is_still_a_real_solution_of_the_pose():
+    """The fix must not change what pose is solved, only which of the equivalent joints describe it."""
+    import numpy as np
+    from armlab import ik, robot as rb
+    for q4 in (0.0, 0.4, -1.2, 2.5):
+        q0 = np.array([0.4, 0.6, -0.9, q4, 0.0, 1.2 - q4])
+        T = rb.forward(q0)
+        r = ik.solve(T, seed=q0, prefer=q0)
+        T_back = rb.forward(r["q"])
+        assert np.abs(T_back[:3, 3] - T[:3, 3]).max() < 1e-12, (q4, r["q"])
+        assert np.abs(T_back[:3, :3] - T[:3, :3]).max() < 1e-12, (q4, r["q"])
+
+
 if __name__ == "__main__":
     main()
