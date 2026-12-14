@@ -165,11 +165,17 @@ def solve_lm(T_target, seed, max_iter=200, tol_p=1e-6, tol_r=1e-6, lam0=1e-2):
     return {"q": q, "iterations": it, "pos_err": dp, "rot_err": dr, "ok": ok, "reason": reason}
 
 
-def solve(T, seed=None, prefer=None):
+def solve(T, seed=None, prefer=None, numeric_fallback=True):
     """Closed form first, joint limits applied, then the branch nearest the seed.
 
     Falls back to the numeric solver only when no closed-form branch survives the limits,
     which is exactly the case the README reports as a limit failure.
+
+    ``numeric_fallback=False`` skips that fallback and reports the pose as out of limits
+    immediately. The numeric solver runs up to 200 damped iterations for a pose that is usually
+    simply outside the workspace, so a caller sweeping thousands of poses - a slice, a raster of
+    strokes - wants it off: the answer for an unreachable pose is the same either way, and it is
+    two orders of magnitude cheaper.
     """
     seed = np.zeros(6) if seed is None else np.asarray(seed, dtype=float)
     prefer = seed if prefer is None else np.asarray(prefer, dtype=float)
@@ -179,6 +185,13 @@ def solve(T, seed=None, prefer=None):
         dp, dr = rb.pose_error(T, rb.forward(best))
         return {"q": best, "pos_err": dp, "rot_err": dr, "ok": True, "reason": "closed form",
                 "n_solutions": len(sols), "solver": "analytic"}
+    if not numeric_fallback:
+        raw = analytic(T)
+        q = rb.clip(raw[0]) if raw else rb.clip(prefer)
+        dp, dr = rb.pose_error(T, rb.forward(q))
+        return {"q": q, "pos_err": dp, "rot_err": dr, "ok": False,
+                "reason": "no closed-form branch inside the joint limits",
+                "n_solutions": 0, "solver": "analytic"}
     num = solve_numeric(T, seed)
     num["solver"] = "numeric"
     num["n_solutions"] = 0

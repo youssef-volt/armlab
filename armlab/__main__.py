@@ -6,7 +6,7 @@ import sys
 
 import numpy as np
 
-from . import bench, collision, dynamics, ik, path as path_mod, robot as rb, timing
+from . import bench, collision, dynamics, ik, pathsweep, path as path_mod, robot as rb, timing
 
 
 def _pose(x, y, z, yaw, pitch, roll):
@@ -161,6 +161,23 @@ def cmd_path(args):
     return r
 
 
+def cmd_sweep(args):
+    """Sweep a short stroke over a slice: how much of it can the tool move in."""
+    r = pathsweep.sweep(nx=args.nx, nz=args.nz, stroke_m=args.stroke, margin=args.margin,
+                        feed_mps=args.feed, points=args.points)
+    if args.json:
+        print(json.dumps(r, indent=1))
+        return r
+    print(pathsweep.to_markdown(r))
+    print("")
+    print("Each stroke is solved point by point on the branch nearest the previous point, so a "
+          "stroke that jumps branch is reported as a branch failure rather than quietly taking the "
+          "other solution. Unreachable poses are answered by the closed form alone: the numeric "
+          "fallback cannot reach a pose that is outside the workspace, and it costs two orders of "
+          "magnitude more.")
+    return r
+
+
 def cmd_collide(args):
     """Clearances for one pose, or how much of the reachable set survives collision checking."""
     if args.sweep:
@@ -266,6 +283,15 @@ def main(argv=None):
     pa.add_argument("--seed", type=float, nargs=6)
     pa.add_argument("--json", action="store_true")
     pa.set_defaults(func=cmd_path)
+    sw = sub.add_parser("sweep", help="sweep a short stroke over a slice and count what survives")
+    sw.add_argument("--nx", type=int, default=41, help="grid points across x")
+    sw.add_argument("--nz", type=int, default=29, help="grid points up z")
+    sw.add_argument("--stroke", type=float, default=0.15, help="stroke length, m")
+    sw.add_argument("--margin", type=float, default=0.01, help="required clearance, m")
+    sw.add_argument("--feed", type=float, default=0.1, help="tool feed rate, m/s")
+    sw.add_argument("--points", type=int, default=21, help="samples along each stroke")
+    sw.add_argument("--json", action="store_true")
+    sw.set_defaults(func=cmd_sweep)
     co = sub.add_parser("collide", help="capsule clearances: self-collision and the floor")
     co.add_argument("--q", type=float, nargs=6)
     co.add_argument("--sweep", action="store_true", help="check random poses instead of one")

@@ -10,7 +10,7 @@ import numpy as np
 from matplotlib.animation import FuncAnimation, PillowWriter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from armlab import dynamics, ik, path, robot as rb, timing
+from armlab import dynamics, ik, path, pathsweep, robot as rb, timing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "results")
@@ -377,6 +377,65 @@ def fig_path():
     plt.close(fig)
 
 
+def fig_path_sweep():
+    """Where a 150 mm stroke can actually be made, and what the path layer costs."""
+    from matplotlib.colors import ListedColormap
+    rep = pathsweep.sweep(nx=49, nz=31)
+    order = ["unreachable", "collision", "branch", "speed", "ok"]
+    colour = {"unreachable": "#1b2430", "collision": ACCENT, "branch": AMBER,
+              "speed": VIOLET, "ok": TEAL}
+    code = {k: i for i, k in enumerate(order)}
+    grid = np.array([[code[c] for c in row] for row in rep["grid"]])
+    fig, axes = plt.subplots(1, 2, figsize=(10.2, 4.4),
+                             gridspec_kw={"width_ratios": [1.15, 1.0]})
+
+    ax = axes[0]
+    xs, zs = np.array(rep["x"]), np.array(rep["z"])
+    ax.pcolormesh(xs, zs + 0.5 * rep["stroke_m"], grid,
+                  cmap=ListedColormap([colour[k] for k in order]), vmin=-0.5,
+                  vmax=len(order) - 0.5, shading="nearest")
+    ax.axhline(0.0, color=FG, lw=0.8, ls=":")
+    ax.text(xs[0] + 0.02, 0.02, "pedestal top", color=FG, fontsize=7.5, alpha=0.75)
+    ax.set_xlabel("x, m")
+    ax.set_ylabel("start of the stroke, z, m")
+    ax.set_title("can the tool lift %.0f mm from here?" % (1000 * rep["stroke_m"]),
+                 fontsize=10, pad=6)
+    handles = [plt.Rectangle((0, 0), 1, 1, color=colour[k]) for k in order if
+               rep["counts"][k]]
+    labels = ["%s (%d)" % (k, rep["counts"][k]) for k in order if rep["counts"][k]]
+    ax.legend(handles, labels, fontsize=7.5, facecolor=BG, edgecolor=GRID, labelcolor=FG,
+              loc="upper center", ncol=2, framealpha=0.9)
+
+    ax = axes[1]
+    # same grid as the map, so the 150 mm point on the curve is the map's own number
+    lengths = [0.05, 0.15, 0.25, 0.35]
+    whole, reach = [], []
+    for L in lengths:
+        r = pathsweep.sweep(nx=49, nz=31, stroke_m=L)
+        whole.append(100.0 * r["fraction_ok"])
+        reach.append(100.0 * (r["fraction_ok_of_reachable"] or 0.0))
+    mm = [1000 * L for L in lengths]
+    ax.plot(mm, whole, "o-", color=AMBER, lw=2.2, ms=6, label="of the whole slice")
+    ax.plot(mm, reach, "o-", color=TEAL, lw=2.2, ms=6, label="of the reachable starts")
+    for x, a, b in zip(mm, whole, reach):
+        ax.text(x, a - 5.0, "%.0f%%" % a, ha="center", fontsize=8, color=AMBER)
+        ax.text(x, b + 2.0, "%.0f%%" % b, ha="center", fontsize=8, color=TEAL)
+    ax.set_ylim(0, 105)
+    ax.set_xlabel("stroke length, mm")
+    ax.set_ylabel("strokes that run to the end, %")
+    ax.set_title("a longer move costs the workspace far more than it costs the path", fontsize=9.5, pad=6)
+    ax.grid(True, color=GRID, lw=0.6)
+    ax.set_xlim(0, 400)
+    ax.legend(fontsize=8, facecolor=BG, edgecolor=GRID, labelcolor=FG, loc="center left")
+    fig.tight_layout()
+    fig.savefig(os.path.join(RES, "path_sweep.png"), bbox_inches="tight")
+    plt.close(fig)
+    print("path sweep:", rep["counts"], "ok of reachable",
+          rep["fraction_ok_of_reachable"])
+    for x, a, b in zip(mm, whole, reach):
+        print("  %3.0f mm: %.1f%% of slice, %.1f%% of reachable starts" % (x, a, b))
+
+
 def main():
     b = load()
     fig_poses()
@@ -386,6 +445,7 @@ def main():
     fig_time_scaling()
     fig_dyn_move()
     fig_path()
+    fig_path_sweep()
     fig_animation()
     print("figures rebuilt from", os.path.join(RES, "bench.json"))
 

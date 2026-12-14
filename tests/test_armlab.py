@@ -1,12 +1,12 @@
 """Plain asserts, no pytest: python3 tests/test_armlab.py"""
-import math
+import math, time
 import os
 import sys
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from armlab import bench, collision, dynamics, ik, path, robot as rb, timing
+from armlab import pathsweep, bench, collision, dynamics, ik, path, robot as rb, timing
 
 
 def test_fk_agrees_with_screw_form():
@@ -409,6 +409,48 @@ def test_the_margin_only_changes_the_verdict_not_the_geometry():
         loose["min_clearance_m"], tight["min_clearance_m"])
     assert loose["collision_free"] is True and tight["collision_free"] is False
     assert len(tight["blocked"]) > 0
+
+
+def test_the_sweep_counts_every_cell_once():
+    r = pathsweep.sweep(nx=9, nz=7)
+    assert r["cells"] == 63
+    assert sum(r["counts"].values()) == 63
+    assert set(r["counts"]) == set(pathsweep.REASONS) | {"ok"}
+    assert abs(r["fraction_ok"] - r["counts"]["ok"] / 63.0) < 1e-4
+    md = pathsweep.to_markdown(r)
+    assert "executed end to end" in md
+
+
+def test_a_stroke_through_the_floor_is_a_collision_not_a_reach_failure():
+    """Low and close in, the joints can hold it and the forearm is in the table."""
+    r = pathsweep.sweep(nx=3, nz=3, x_range=(0.10, 0.12), z_range=(-0.30, -0.28), stroke_m=0.05)
+    assert r["counts"]["collision"] > 0, r["counts"]
+    assert r["counts"]["unreachable"] == 0, r["counts"]
+
+
+def test_a_stroke_inside_the_workspace_runs():
+    r = pathsweep.sweep(nx=3, nz=3, x_range=(0.24, 0.26), z_range=(0.20, 0.22), stroke_m=0.05)
+    assert r["counts"]["ok"] == 9, r["counts"]
+
+
+def test_the_numeric_fallback_off_gives_the_same_verdict_and_is_faster():
+    T = np.eye(4)
+    T[:3, :3] = rb.forward(np.zeros(6))[:3, :3]
+    T[:3, 3] = [0.95, 0.0, 0.10]          # outside the reach of this arm
+    fast = ik.solve(T, numeric_fallback=False)
+    slow = ik.solve(T)
+    assert not fast["ok"] and not slow["ok"], (fast, slow)
+    assert fast["solver"] == "analytic"
+    assert fast["q"].shape == (6,)
+    assert rb.in_limits(fast["q"]), fast["q"]
+    t0 = time.time()
+    for _ in range(50):
+        ik.solve(T, numeric_fallback=False)
+    quick = time.time() - t0
+    t0 = time.time()
+    for _ in range(50):
+        ik.solve(T)
+    assert quick < 0.5 * (time.time() - t0), (quick, time.time() - t0)
 
 
 if __name__ == "__main__":

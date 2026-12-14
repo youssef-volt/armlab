@@ -370,6 +370,57 @@ A path that leaves the workspace is reported rather than clipped. A line from 0.
 on the same axis is out of reach for 38 of its 101 points, the maximum distance from the commanded
 path is 0.108 m, and the joints are still returned for every point so the failure is visible in the
 numbers instead of in an exception.
+## Can it move there, or only touch it
+
+The reach map answers for one pose at a time: some branch of the arm can hold that pose. That is not
+the same as the tool being able to move there. A stroke needs every point along it solvable inside
+the joint limits, on one branch, clear of the floor and of the arm, and slow enough for the feed
+rate, and each of those fails differently. `armlab sweep` puts a 150 mm vertical stroke at every
+point of the slice and classifies each one by the first thing that stops it.
+
+```bash
+python3 -m armlab sweep --nx 49 --nz 31
+```
+
+```
+A 150 mm vertical stroke at every point of the 49 by 31 slice at y=0, 10 mm margin, feed 0.10 m/s:
+
+| what | strokes | share |
+| --- | --- | --- |
+| the whole slice | 1519 | 100% |
+| stopped: unreachable | 1041 | 68.5% |
+| stopped: collision | 52 | 3.4% |
+| stopped: branch | 12 | 0.8% |
+| stopped: speed | 0 | 0.0% |
+| executed end to end | 414 | 27.3% |
+```
+
+Of the 478 strokes that have a reachable start, 414 run to the end: **86.6%**. The other 64 are lost
+to the path layer rather than to the workspace, so on this slice "reachable" overstates the cell by
+about an eighth. Twelve of them are branch failures: the closed form hands back a different solution
+partway up the stroke and the arm would lurch to it. Fifty-two are clearance failures, and they sit
+where the map says they should, under the pedestal plane and around the base.
+
+| stroke length | runs to the end, whole slice | of the reachable starts |
+| --- | --- | --- |
+| 50 mm | 33.8% | 88.9% |
+| 150 mm | 27.3% | 86.6% |
+| 250 mm | 21.1% | 83.6% |
+| 350 mm | 15.7% | 81.3% |
+
+Length costs the workspace far more than it costs the path: over seven times the stroke the
+reachable-start fraction falls eight points while the whole-slice fraction more than halves. A cell
+designer moving to shorter strokes buys workspace, not path robustness.
+
+<p align="center">
+  <img src="results/path_sweep.png" alt="left: a vertical slice at y=0, coloured by whether a 150 mm vertical stroke can be made from each point, with unreachable, collision and branch failures separated; right: the fraction of strokes that run to the end against stroke length, for the whole slice and for the reachable starts" width="900">
+</p>
+
+A stroke that leaves the workspace is the common case here, and it used to be the slow one: the
+solver fell back to 200 damped iterations for a pose that the closed form had already proved
+unreachable. `ik.solve(..., numeric_fallback=False)` skips that, which is what makes a 1519-stroke
+sweep take six seconds instead of minutes. The verdict is the same either way, and a test pins that.
+
 
 ## What a move costs
 
@@ -460,13 +511,14 @@ python3 -m armlab torque --payload-sweep
 python3 -m armlab dyn --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
 python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81 --margin 0.02
 python3 -m armlab collide --sweep --poses 2000
-python3 tests/test_armlab.py     # 29 tests, no pytest needed
+python3 -m armlab sweep --nx 49 --nz 31
+python3 tests/test_armlab.py     # 42 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
 ```
 
-The benchmark takes about 25 seconds and needs numpy and matplotlib, nothing else.
+The benchmark takes about 25 seconds and needs numpy and matplotlib, nothing else. `make_figures.py` now spends about 35 seconds of its run on the stroke sweep, which is the one figure that is a computation rather than a redraw.
 
 ## Layout
 
@@ -478,7 +530,8 @@ armlab/dynamics.py         gravity torque, mass matrix, velocity term, inverse d
 armlab/path.py             Cartesian line and circle following, branch continuity, feed-rate check
 armlab/collision.py        capsule clearances: self-collision, the floor, and the sweep
 armlab/bench.py            the measurements: round trip, seeds, reachability, singularity, timing
-armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque, dyn, path, collide
+armlab/pathsweep.py        the path layer at scale: sweep a stroke over a slice and count
+armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque, dyn, path, sweep, collide
 demo/engine.js             the same kinematics in JavaScript, used by the page
 demo/index.html            the interactive page, no build step
 results/bench.json         every number in this README, with the poses behind it
