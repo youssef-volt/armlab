@@ -20,6 +20,7 @@ MUTED = "#9aa7b4"
 TEAL = "#12b886"
 ACCENT = "#e8590c"
 AMBER = "#f59f00"
+BLOCKED = "#5c6b7a"
 VIOLET = "#9775fa"
 GRID = "#222a33"
 
@@ -103,15 +104,19 @@ def fig_poses():
 
 
 def fig_reachability(b, payload_kg=2.0):
-    """Reachable is not the same as holdable: shade the part of the slice the joints cannot hold."""
+    """Three answers in one map: reachable, holdable, and not in collision with the world."""
     r = b["reachability"]
     xs, zs = np.array(r["x"]), np.array(r["z"])
     R = np.array(r["reachable"])
+    F = np.array(r["free"]) if r.get("free") is not None else R.copy()
     down = np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
     grid = np.zeros_like(R)
     for j, z in enumerate(zs):
         for i, x in enumerate(xs):
             if R[j, i] < 0.5:
+                continue
+            if F[j, i] < 0.5:
+                grid[j, i] = 3.0          # reachable, but every branch hits the floor or itself
                 continue
             T = np.eye(4)
             T[:3, :3] = down
@@ -121,31 +126,43 @@ def fig_reachability(b, payload_kg=2.0):
             grid[j, i] = 2.0 if not any(
                 dynamics.hold_check(s, payload_kg=payload_kg)["can_hold"] for s in sols) else 1.0
 
-    fig, ax = plt.subplots(figsize=(6.4, 4.4))
+    fig, ax = plt.subplots(figsize=(6.4, 4.6))
     ax.imshow(grid, origin="lower", extent=[xs[0], xs[-1], zs[0], zs[-1]], aspect="auto",
-              cmap=matplotlib.colors.ListedColormap(["#151b23", TEAL, AMBER]), vmin=0, vmax=2,
-              interpolation="nearest")
+              cmap=matplotlib.colors.ListedColormap(["#151b23", TEAL, AMBER, BLOCKED]), vmin=0,
+              vmax=3, interpolation="nearest")
     outer = rb.L2 + rb.L3 + rb.L6
     theta = np.linspace(-np.pi, np.pi, 400)
     ax.plot(outer * np.cos(theta), rb.L1 + outer * np.sin(theta), "--", color=MUTED, lw=1,
             label="outer reach %.2f m" % outer)
+    if r.get("floor_z") is not None:
+        ax.axhline(r["floor_z"], color=MUTED, ls=":", lw=1.1,
+                   label="floor, %.0f mm below the base" % (1000 * -r["floor_z"]))
     ax.plot(0, rb.L1, "o", color=VIOLET, ms=6, label="shoulder")
     from matplotlib.patches import Patch
-    handles = [Patch(color=TEAL, label="reachable and holdable"),
-               Patch(color=AMBER, label="reachable, not holdable at %.0f kg" % payload_kg)]
-    ax.legend(handles=handles, loc="lower left", fontsize=8, facecolor=BG, edgecolor=GRID,
-              labelcolor=FG)
+    handles = [Patch(color=TEAL, label="reachable, clear, holdable at %.0f kg" % payload_kg),
+               Patch(color=AMBER, label="clear but not holdable at %.0f kg" % payload_kg),
+               Patch(color=BLOCKED, label="reachable but hits the floor or itself")]
+    ax.legend(handles=handles, loc="upper left", fontsize=7.6, facecolor=BG, edgecolor=GRID,
+              labelcolor=FG, framealpha=0.9)
     ax.set_xlabel("x (m)")
     ax.set_ylabel("z (m)")
+    ax.set_ylim(zs[0], zs[-1])
     ax.set_title("Reachable targets, tool pointing straight down")
-    holdable = float(np.sum(grid == 1.0)) / max(float(np.sum(grid > 0.5)), 1.0)
-    ax.text(0.02, 0.96, "%.1f%% of the slice reachable, %.0f%% of that holdable at %.0f kg"
-            % (100 * r["fraction"], 100 * holdable, payload_kg),
-            transform=ax.transAxes, color=FG, fontsize=8.5, va="top")
+    free_holdable = float(np.sum(grid == 1.0))
+    free_cells = float(np.sum(grid == 1.0) + np.sum(grid == 2.0))
+    blocked = float(np.sum(grid == 3.0))
+    reach = float(np.sum(R > 0.5))
+    ax.text(0.985, 0.965, "%.1f%% of the slice reachable\n"
+            "%.1f%% of that blocked by the world\n"
+            "%.0f%% of the rest holdable at %.0f kg" % (
+                100 * r["fraction"], 100 * blocked / max(reach, 1.0),
+                100 * free_holdable / max(free_cells, 1.0), payload_kg),
+            transform=ax.transAxes, color=MUTED, fontsize=8.6, ha="right", va="top",
+            linespacing=1.5)
     fig.tight_layout()
     fig.savefig(os.path.join(RES, "reachability.png"), bbox_inches="tight")
     plt.close(fig)
-    return holdable
+    return free_holdable / max(free_cells, 1.0)
 
 
 def fig_roundtrip(b):

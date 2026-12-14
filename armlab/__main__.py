@@ -202,9 +202,13 @@ def cmd_bench(args):
 
 
 def cmd_reach(args):
-    r = bench.reachability(nx=args.n, nz=max(11, args.n // 2))
+    r = bench.reachability(nx=args.n, nz=max(11, args.n // 2), margin=args.margin)
     print("reachable fraction of the %.2f x %.2f m slice: %.1f%%" % (
         max(r["x"]) - min(r["x"]), max(r["z"]) - min(r["z"]), 100 * r["fraction"]))
+    print("of those reachable cells, %.1f%% are blocked by the floor or by the arm itself "
+          "(floor at z = %.2f m, margin %.0f mm): %d of %d cells" % (
+              100 * (r["fraction_of_reachable_blocked"] or 0.0), r["floor_z"],
+              1000 * r["margin_m"], r["blocked_cells"], r["reachable_cells"]))
 
 
 def main(argv=None):
@@ -273,8 +277,9 @@ def main(argv=None):
     b.add_argument("--quick", action="store_true")
     b.set_defaults(func=cmd_bench)
 
-    r = sub.add_parser("reach", help="how much of a vertical slice is reachable")
+    r = sub.add_parser("reach", help="how much of a vertical slice is reachable and collision free")
     r.add_argument("--n", type=int, default=41)
+    r.add_argument("--margin", type=float, default=0.0, help="required clearance, m")
     r.set_defaults(func=cmd_reach)
 
     args = p.parse_args(argv)

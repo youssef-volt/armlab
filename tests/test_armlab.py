@@ -314,5 +314,37 @@ def main():
     print("%d tests passed" % len(tests))
 
 
+def test_reach_map_records_which_cells_are_clear():
+    r = bench.reachability(nx=25, nz=21)
+    reach = np.array(r["reachable"])
+    free = np.array(r["free"])
+    assert reach.shape == free.shape == (21, 25)
+    # free is a subset of reachable: a cell cannot be clear if no IK branch exists for it
+    assert float(np.max(free - reach)) <= 0.0, float(np.max(free - reach))
+    assert r["free_cells"] <= r["reachable_cells"]
+    assert abs(r["fraction"] - reach.mean()) < 1e-4   # the stored fraction is rounded to 4 places
+    assert abs(r["fraction_free"] - free.mean()) < 1e-4
+    # every cell reported as blocked is reachable and not free
+    for cell in r["blocked"]:
+        i = int(np.argmin(np.abs(np.array(r["x"]) - cell["x"])))
+        j = int(np.argmin(np.abs(np.array(r["z"]) - cell["z"])))
+        assert reach[j, i] > 0.5 and free[j, i] < 0.5, cell
+    assert len(r["blocked"]) == r["blocked_cells"]
+
+
+def test_a_margin_takes_more_of_the_slice_than_no_margin():
+    tight = bench.reachability(nx=25, nz=21, margin=0.0)
+    loose = bench.reachability(nx=25, nz=21, margin=0.05)
+    assert loose["free_cells"] < tight["free_cells"], (tight["free_cells"], loose["free_cells"])
+    assert loose["reachable_cells"] == tight["reachable_cells"]   # the kinematics do not change
+
+
+def test_the_bench_report_carries_the_blocked_share():
+    b = bench.run(full=False)
+    md = bench.to_markdown(b)
+    assert "reachable slice" in md
+    assert "blocked by the floor or itself" in md
+
+
 if __name__ == "__main__":
     main()

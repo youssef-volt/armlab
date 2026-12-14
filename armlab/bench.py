@@ -150,21 +150,45 @@ def seeds(n=400, seed=0):
     return out
 
 
-def reachability(nx=61, nz=41, x_range=(-0.75, 0.75), z_range=(-0.15, 0.95)):
-    """A vertical slice at y=0 with the tool pointing straight down, solved exactly."""
+def reachability(nx=61, nz=49, x_range=(-0.75, 0.75), z_range=(-0.40, 0.95), margin=0.0):
+    """A vertical slice at y=0 with the tool pointing straight down, solved exactly.
+
+    Reachable is the kinematic answer: some IK branch inside the joint limits. Free adds the
+    collision answer on top: at least one of those branches also clears the floor and the arm's own
+    links by ``margin``. The slice now runs below the pedestal plane, so the floor is visible in the
+    map instead of being a caveat under it.
+    """
+    from . import collision
     down = np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
     xs = np.linspace(x_range[0], x_range[1], nx)
     zs = np.linspace(z_range[0], z_range[1], nz)
     reach = np.zeros((nz, nx))
+    free = np.zeros((nz, nx))
     for j, z in enumerate(zs):
         for i, x in enumerate(xs):
             T = np.eye(4)
             T[:3, :3] = down
             T[:3, 3] = [x, 0.0, z]
             sols = [s for s in ik.analytic(T) if rb.in_limits(s)]
-            reach[j, i] = 1.0 if sols else 0.0
-    return {"x": xs.tolist(), "z": zs.tolist(), "reachable": reach.tolist(),
-            "orientation": "tool pointing straight down", "fraction": round(float(reach.mean()), 4)}
+            if not sols:
+                continue
+            reach[j, i] = 1.0
+            if any(collision.free(s, margin=margin) for s in sols):
+                free[j, i] = 1.0
+    n_reach = float(reach.sum())
+    n_free = float(free.sum())
+    blocked = [{"x": round(float(xs[i]), 3), "z": round(float(zs[j]), 3)}
+               for j in range(nz) for i in range(nx) if reach[j, i] > 0.5 and free[j, i] < 0.5]
+    return {"x": xs.tolist(), "z": zs.tolist(),
+            "reachable": reach.tolist(), "free": free.tolist(),
+            "orientation": "tool pointing straight down",
+            "floor_z": collision.FLOOR_Z, "margin_m": margin,
+            "fraction": round(float(reach.mean()), 4),
+            "fraction_free": round(float(free.mean()), 4),
+            "reachable_cells": int(n_reach), "free_cells": int(n_free),
+            "blocked_cells": len(blocked),
+            "fraction_of_reachable_blocked": round(len(blocked) / n_reach, 4) if n_reach else None,
+            "blocked": blocked}
 
 
 def singularity(n=160):
@@ -203,7 +227,7 @@ def run(full=True):
         "numeric": numeric(n=1000 if full else 100),
         "seeds": seeds(n=400 if full else 40),
         "numeric_multistart": numeric_multistart(n=300 if full else 40),
-        "reachability": reachability(nx=61 if full else 21, nz=41 if full else 15),
+        "reachability": reachability(nx=61 if full else 21, nz=49 if full else 15),
         "singularity": singularity(n=160 if full else 40),
         "timing": timing(n=300 if full else 40),
         "geometry": {"L1": rb.L1, "L2": rb.L2, "L3": rb.L3, "L6": rb.L6,
@@ -233,6 +257,8 @@ def to_markdown(b):
         "| closed form per solve | %.3f ms |" % t["closed_form_ms"],
         "| numeric per solve | %.3f ms |" % t["numeric_ms"],
         "| reachable slice | %.1f%% of the window |" % (100 * b["reachability"]["fraction"]),
+        "| of that, blocked by the floor or itself | %.1f%% |"
+        % (100 * (b["reachability"].get("fraction_of_reachable_blocked") or 0.0)),
         "", "## Numeric solver outcomes", "",
         "| reason | count |", "| --- | --- |",
     ]

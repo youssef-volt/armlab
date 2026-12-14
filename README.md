@@ -43,7 +43,8 @@ machine.
 | numeric IK success with 4 restarts | 76.7% |
 | closed form per solve | 0.18 ms |
 | damped least squares per solve | 6.27 ms |
-| reachable share of a 1.5 x 1.1 m vertical slice | 32.5% |
+| reachable share of a 1.5 x 1.35 m vertical slice | 37.0% |
+| of that, blocked by the floor or by the arm itself | 9.3% |
 
 The closed form lands on the joints that made the pose, so the error is machine precision and the
 number is boring on purpose: it is the control that says the geometry, the branch selection and the
@@ -82,16 +83,22 @@ forward-kinematics check of that solution, computed in the browser.
 ## Where it cannot go
 
 <p align="center">
-  <img src="results/reachability.png" alt="reachable targets in a vertical slice with the tool pointing straight down: teal where the arm can also hold the pose at 2 kg, amber where it can reach but not hold" width="620">
+  <img src="results/reachability.png" alt="reachable targets in a vertical slice with the tool pointing straight down: teal where the arm is clear of the world and can hold the pose at 2 kg, amber where it is clear but cannot hold it, grey where the pose is reachable but the arm hits the floor or itself" width="620">
 </p>
 
-The slice is 1.5 m wide and 1.1 m tall at y = 0, with the tool pointing straight down. Only 32.5% of
-it can be reached: the dashed circle is the geometric outer reach, and everything between it and the
-reachable band is lost to the joint limits, mostly the elbow. A planner that treats "inside the
+The slice is 1.5 m wide and 1.35 m tall at y = 0, with the tool pointing straight down, and it now
+runs below the pedestal plane so the floor is in the picture rather than in a caveat under it. 37.0%
+of it can be reached: the dashed circle is the geometric outer reach, and everything between it and
+the reachable band is lost to the joint limits, mostly the elbow. A planner that treats "inside the
 circle" as "reachable" will spend a lot of time failing.
 
-The amber fringe is the second question. Of the reachable cells, 91% can also be *held* at 2 kg of
-payload, and the 9% that cannot sit at the outer edge, where the arm is stretched out and the
+Of the cells the kinematics can reach, 9.3% have no branch that clears the world: the arm folds into
+itself just below the base, and below the floor line at -0.35 m the tool has nowhere to be. That is
+the collision answer from `armlab collide` applied to the whole map instead of to random poses, and
+it is the reason the two sections share one figure now.
+
+The amber fringe is the third question. Of the cells that are both reachable and clear, 91% can also
+be *held* at 2 kg of payload, and the 9% that cannot sit at the outer edge, where the arm is stretched out and the
 shoulder is carrying the most. Reach and torque fail in the same direction, but not at the same
 distance, and the figure is drawn from the same code that answers `armlab torque`.
 
@@ -398,8 +405,9 @@ statics cannot see, and it is the part that grows if the move is made faster.
 - **The inertias are as assumed as the masses.** Each link is a slender rod of its own length about
   its centre of mass, and the two wrist bodies are lumps. Nothing was measured.
 - **Collision is capsules and one plane.** Link radii are assumed, the world is a single floor at
-  the pedestal height, and the sweep checks random poses inside the joint limits rather than the
-  reachable slice. The reach map above is not yet redrawn with collision excluded.
+  the pedestal height, and nothing else is in it: no table, no fixtures, no cable. The reach map
+  shades the cells the capsules cannot occupy, so the 9.3% is only as good as those radii, and
+  halving them moves the number (the sweep in `armlab collide --sweep` reports both).
 - **Box limits.** Real limits are not independent boxes; they are coupled by cable routing and
   self-collision.
 - **The reachability slice is a slice.** One orientation, one plane. A different tool orientation

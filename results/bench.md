@@ -15,7 +15,8 @@
 | numeric iterations, median | 23.0 |
 | closed form per solve | 0.182 ms |
 | numeric per solve | 6.274 ms |
-| reachable slice | 32.5% of the window |
+| reachable slice | 37.0% of the window |
+| of that, blocked by the floor or itself | 9.3% |
 
 ## Numeric solver outcomes
 
