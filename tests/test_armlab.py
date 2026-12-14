@@ -497,5 +497,30 @@ def test_the_singular_branch_is_still_a_real_solution_of_the_pose():
         assert np.abs(T_back[:3, :3] - T[:3, :3]).max() < 1e-12, (q4, r["q"])
 
 
+def test_only_the_speed_count_moves_with_the_feed():
+    """Reach, clearance and branch continuity are geometry: raising the feed cannot change them."""
+    rep = pathsweep.feed_sweep(feeds=(0.10, 0.30, 0.60), nx=9, nz=7)
+    rows = rep["rows"]
+    for key in ("unreachable", "collision", "branch"):
+        assert len({r[key] for r in rows}) == 1, (key, [r[key] for r in rows])
+    speeds = [r["speed"] for r in rows]
+    assert speeds == sorted(speeds), speeds
+    assert speeds[-1] > speeds[0], speeds
+    assert rows[0]["ok"] >= rows[-1]["ok"]
+    md = pathsweep.feed_sweep_markdown(rep)
+    assert "lost to speed" in md and "properties of the geometry" in md
+
+
+def test_the_feed_sweep_names_a_feed_it_can_vouch_for():
+    rep = pathsweep.feed_sweep(feeds=(0.10, 0.25, 0.45, 0.60), nx=9, nz=7)
+    safe = rep["safe_feed_mps"]
+    assert safe is not None, rep["rows"]
+    at_safe = next(r for r in rep["rows"] if r["feed_mps"] == safe)
+    assert at_safe["lost_to_speed_pct"] < 5.0, at_safe
+    for r in rep["rows"]:
+        if r["feed_mps"] > safe:
+            assert r["lost_to_speed_pct"] >= 5.0 or r["lost_to_speed_pct"] == 0.0, r
+
+
 if __name__ == "__main__":
     main()

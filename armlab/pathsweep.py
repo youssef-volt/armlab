@@ -122,3 +122,58 @@ def to_markdown(rep):
                          rep["movable_cells"], c["ok"],
                          100.0 * rep["fraction_ok_of_reachable"], rep["lost_to_path_layer"]))
     return "\n".join(lines)
+
+
+#: feeds to visit when sweeping, m/s: the demo default first, then what a real cell would try
+FEEDS = (0.10, 0.25, 0.45, 0.60)
+
+
+def feed_sweep(feeds=FEEDS, nx=49, nz=31, **kw):
+    """How the slice degrades as the feed rate rises.
+
+    The four failure modes do not all depend on the feed. Reach, clearance and branch continuity are
+    properties of the geometry, so their counts should not move; the speed limit is the one that
+    tightens, and this is the sweep that makes it appear. The question it answers is the one a cell
+    designer asks after "can I move there": how fast.
+    """
+    rows = []
+    for feed in feeds:
+        r = sweep(nx=nx, nz=nz, feed_mps=feed, **kw)
+        c = r["counts"]
+        rows.append({
+            "feed_mps": feed,
+            "ok": c["ok"], "speed": c["speed"], "collision": c["collision"],
+            "branch": c["branch"], "unreachable": c["unreachable"],
+            "fraction_ok_of_reachable": r["fraction_ok_of_reachable"],
+            "lost_to_speed_pct": (100.0 * c["speed"] / r["movable_cells"]
+                                  if r["movable_cells"] else None),
+        })
+    # the fastest feed at which the speed limit takes under 5% of the reachable strokes
+    safe = [r["feed_mps"] for r in rows
+            if r["lost_to_speed_pct"] is not None and r["lost_to_speed_pct"] < 5.0]
+    return {"rows": rows, "nx": nx, "nz": nz,
+            "feeds": list(feeds), "safe_feed_mps": max(safe) if safe else None}
+
+
+def feed_sweep_markdown(rep):
+    lines = ["| feed | executed | stopped: speed | of the reachable strokes, lost to speed |",
+             "| --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        lines.append("| %.2f m/s | %d | %d | %.1f%% |" % (
+            r["feed_mps"], r["ok"], r["speed"], r["lost_to_speed_pct"] or 0.0))
+    lines.append("")
+    base = rep["rows"][0]
+    last = rep["rows"][-1]
+    safe = rep["safe_feed_mps"]
+    lines.append("Reach, clearance and branch continuity do not move with the feed - they are "
+                 "properties of the geometry - so the only count that changes is the one the feed "
+                 "rate sets. At %.2f m/s nothing in this slice is speed-limited; at %.2f m/s %d of "
+                 "the strokes are, which is %.1f%% of the ones that have somewhere to start from."
+                 % (base["feed_mps"], last["feed_mps"], last["speed"],
+                    last["lost_to_speed_pct"] or 0.0))
+    if safe is not None:
+        lines.append("")
+        lines.append("The fastest feed in this range that keeps the speed-limited share under 5%% is "
+                     "%.2f m/s, %.1fx the %.2f m/s the rest of the README uses." % (
+                         safe, safe / base["feed_mps"], base["feed_mps"]))
+    return "\n".join(lines)

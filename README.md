@@ -435,6 +435,30 @@ designer moving to shorter strokes buys workspace, not path robustness.
   <img src="results/path_sweep.png" alt="left: a vertical slice at y=0, coloured by whether a 150 mm vertical stroke can be made from each point, with unreachable, collision and branch failures separated; right: the fraction of strokes that run to the end against stroke length, for the whole slice and for the reachable starts" width="900">
 </p>
 
+The fourth failure mode is the one the geometry cannot explain. At 0.10 m/s nothing in the slice is
+speed-limited, so the map above shows a blank where that failure would be; raising the feed fills it
+in.
+
+```bash
+python3 -m armlab sweep --feed-sweep
+```
+
+```
+| feed | executed | stopped: speed | of the reachable strokes, lost to speed |
+| --- | --- | --- | --- |
+| 0.10 m/s | 414 | 0 | 0.0% |
+| 0.25 m/s | 397 | 17 | 3.6% |
+| 0.45 m/s | 343 | 71 | 14.9% |
+| 0.60 m/s | 236 | 178 | 37.2% |
+```
+
+The first row is the map's own number, because it is the same grid at the same feed. Reach, clearance
+and branch continuity do not move across the four rows, and that they stay put is the check that the
+feed is entering the model only where it should. At 0.6 m/s a third of the strokes that have
+somewhere to start from are moving faster than their joints can follow, so the slice's usable volume
+shrinks with the feed even though the workspace does not. The fastest feed here that keeps the
+speed-limited share under 5% is 0.25 m/s, two and a half times the 0.10 m/s used above.
+
 A stroke that leaves the workspace is the common case here, and it used to be the slow one: the
 solver fell back to 200 damped iterations for a pose that the closed form had already proved
 unreachable. `ik.solve(..., numeric_fallback=False)` skips that, which is what makes a 1519-stroke
@@ -531,7 +555,7 @@ python3 -m armlab dyn --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
 python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81 --margin 0.02
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 45 tests, no pytest needed
+python3 tests/test_armlab.py     # 47 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

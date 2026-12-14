@@ -163,6 +163,14 @@ def cmd_path(args):
 
 def cmd_sweep(args):
     """Sweep a short stroke over a slice: how much of it can the tool move in."""
+    if args.feed_sweep:
+        rep = pathsweep.feed_sweep(nx=args.nx, nz=args.nz, stroke_m=args.stroke,
+                                   margin=args.margin, points=args.points)
+        if args.json:
+            print(json.dumps(rep, indent=1))
+        else:
+            print(pathsweep.feed_sweep_markdown(rep))
+        return rep
     r = pathsweep.sweep(nx=args.nx, nz=args.nz, stroke_m=args.stroke, margin=args.margin,
                         feed_mps=args.feed, points=args.points)
     if args.json:
@@ -284,11 +292,13 @@ def main(argv=None):
     pa.add_argument("--json", action="store_true")
     pa.set_defaults(func=cmd_path)
     sw = sub.add_parser("sweep", help="sweep a short stroke over a slice and count what survives")
-    sw.add_argument("--nx", type=int, default=41, help="grid points across x")
-    sw.add_argument("--nz", type=int, default=29, help="grid points up z")
+    sw.add_argument("--nx", type=int, default=49, help="grid points across x")
+    sw.add_argument("--nz", type=int, default=31, help="grid points up z")
     sw.add_argument("--stroke", type=float, default=0.15, help="stroke length, m")
     sw.add_argument("--margin", type=float, default=0.01, help="required clearance, m")
     sw.add_argument("--feed", type=float, default=0.1, help="tool feed rate, m/s")
+    sw.add_argument("--feed-sweep", action="store_true",
+                    help="sweep the feed rate instead of one feed: what the slice costs in speed")
     sw.add_argument("--points", type=int, default=21, help="samples along each stroke")
     sw.add_argument("--json", action="store_true")
     sw.set_defaults(func=cmd_sweep)
