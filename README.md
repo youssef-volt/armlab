@@ -175,6 +175,55 @@ the arm. A move too short to reach the limit is triangular and reports the lower
 than pretending it hit the limit. `tests/test_armlab.py` checks the duration against the closed-form
 trapezoid and that no sampled joint speed exceeds its limit.
 
+## Can it hit itself
+
+Reach and torque both ignore the third constraint a cell has: the arm is a physical object, and some
+of the poses it can reach are poses where it would hit its own wrist or the table. Every link is a
+capsule here, a line segment with a radius, so the check is the distance between two segments minus
+their two radii, plus a floor test on the lowest point of each capsule. Links that share a joint are
+skipped, because they touch at that joint by construction.
+
+```bash
+python3 -m armlab collide --sweep --poses 2000
+```
+
+```
+| what | value |
+| --- | --- |
+| poses checked | 2000 |
+| collision free | 1483 (74.2%) |
+| margin required | 50 mm |
+| tightest pose | -192.0 mm on link4-floor |
+```
+
+A quarter of the poses inside the joint limits are not usable as they stand, and the breakdown says
+where they go: 200 poses put the tool through the table, 168 put the forearm through it, and 149 hit
+the arm itself (92 of them the wrist back into the upper arm). The margin matters as much as the
+geometry. Halving the assumed capsule radii takes the collision-free share from 74.2% to 81.4%, so
+the radii are the weakest number here, exactly as the assumed thermal path is in a motor model.
+
+The pose that fails worst is worth a look on its own: the tool reaches 192 mm below the plane the
+arm is bolted to. With `--q` the command prints the full clearance table for one pose instead:
+
+```bash
+python3 -m armlab collide --q 0 0 0 0 0 0
+```
+
+```
+| pair | clearance (mm) |
+| --- | --- |
+| link2-link4 | +185.0 |
+| link1-link3 | +210.0 |
+| link2-floor | +425.0 |
+| link3-floor | +435.0 |
+| link4-floor | +440.0 |
+| link1-link4 | +475.0 |
+```
+
+The arm is taken to sit on a 350 mm pedestal, so the floor test is against a plane 350 mm below the
+base. That assumption is what makes the floor numbers mean anything: this arm can swing well below
+its own base plane, so a table flush with the base would collide with most of the workspace.
+
 ## What it can hold
 
 Kinematics says where the arm can be. It does not say the motors can hold it there. With a mass on
@@ -348,7 +397,9 @@ statics cannot see, and it is the part that grows if the move is made faster.
   move a real drive can track.
 - **The inertias are as assumed as the masses.** Each link is a slender rod of its own length about
   its centre of mass, and the two wrist bodies are lumps. Nothing was measured.
-- **No collision.** The arm is a chain of segments and the world is empty.
+- **Collision is capsules and one plane.** Link radii are assumed, the world is a single floor at
+  the pedestal height, and the sweep checks random poses inside the joint limits rather than the
+  reachable slice. The reach map above is not yet redrawn with collision excluded.
 - **Box limits.** Real limits are not independent boxes; they are coupled by cable routing and
   self-collision.
 - **The reachability slice is a slice.** One orientation, one plane. A different tool orientation
@@ -369,7 +420,8 @@ python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1
 python3 -m armlab torque --payload-sweep
 python3 -m armlab dyn --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
 python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81
-python3 tests/test_armlab.py     # 23 tests, no pytest needed
+python3 -m armlab collide --sweep --poses 2000
+python3 tests/test_armlab.py     # 29 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
@@ -385,8 +437,9 @@ armlab/ik.py               closed form (8 branches), damped least squares, branc
 armlab/timing.py           time scaling: trapezoidal profile under per-joint speed and acceleration limits
 armlab/dynamics.py         gravity torque, mass matrix, velocity term, inverse dynamics, payload sweep
 armlab/path.py             Cartesian line and circle following, branch continuity, feed-rate check
+armlab/collision.py        capsule clearances: self-collision, the floor, and the sweep
 armlab/bench.py            the measurements: round trip, seeds, reachability, singularity, timing
-armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque, dyn, path
+armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque, dyn, path, collide
 demo/engine.js             the same kinematics in JavaScript, used by the page
 demo/index.html            the interactive page, no build step
 results/bench.json         every number in this README, with the poses behind it

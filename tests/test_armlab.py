@@ -1,11 +1,12 @@
 """Plain asserts, no pytest: python3 tests/test_armlab.py"""
+import math
 import os
 import sys
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from armlab import bench, dynamics, ik, path, robot as rb, timing
+from armlab import bench, collision, dynamics, ik, path, robot as rb, timing
 
 
 def test_fk_agrees_with_screw_form():
@@ -254,6 +255,55 @@ def test_a_path_outside_the_workspace_is_reported_not_hidden():
     assert len(r["unreachable"]) > 0, "the far end of this line is out of reach"
     assert r["max_pos_err_m"] > 1e-3, r["max_pos_err_m"]
     assert len(r["q"]) == r["points"]
+
+
+def test_segment_distance_matches_known_cases():
+    # parallel, one metre apart
+    assert abs(collision.segment_distance([0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]) - 1.0) < 1e-12
+    # crossing at right angles
+    assert collision.segment_distance([-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0]) < 1e-12
+    # end to end, offset along the axis
+    assert abs(collision.segment_distance([0, 0, 0], [1, 0, 0], [1, 0, 0], [2, 0, 0])) < 1e-12
+    # skew segments: closest approach is at x = 0.5 on the first, so sqrt(0.5^2 + 2^2)
+    assert abs(collision.segment_distance([0, 0, 0], [1, 0, 0], [0.5, 1, 2], [0.5, 2, 2])
+               - math.sqrt(5.0)) < 1e-12
+
+
+def test_adjacent_links_are_not_reported_as_collisions():
+    keys = collision.clearances(np.zeros(6))
+    assert "link1-link2" not in keys and "link2-link3" not in keys
+    assert "link1-link3" in keys and "link4-floor" in keys
+
+
+def test_the_home_pose_clears_the_floor_and_itself():
+    name, gap = collision.worst(np.zeros(6))
+    assert gap > 0.05, (name, gap)
+    assert collision.free(np.zeros(6), margin=0.05)
+
+
+def test_a_folded_arm_hits_itself():
+    # a pose from the random sweep where the wrist comes back into the upper arm
+    q = np.array([2.643, 2.199, -2.475, 2.248, 1.877, 2.827])
+    assert rb.in_limits(q)
+    c = collision.clearances(q)
+    assert c["link1-link3"] < 0.0, c["link1-link3"]
+    assert not collision.free(q)
+
+
+def test_reaching_below_the_table_is_a_floor_collision():
+    # the pose with the lowest floor clearance in the random sweep
+    q = np.array([-2.294, 1.618, -0.084, -2.878, -1.73, 2.75])
+    assert rb.in_limits(q)
+    c = collision.clearances(q)
+    floor = min(v for k, v in c.items() if k.endswith("floor"))
+    assert floor < 0.0, floor
+    assert collision.worst(q)[1] <= floor
+
+
+def test_a_bigger_capsule_leaves_less_room():
+    thin = collision.sweep(n=300, seed=3, radii=collision.RADII * 0.5)
+    fat = collision.sweep(n=300, seed=3, radii=collision.RADII * 1.5)
+    assert 0.0 < fat["rate"] < thin["rate"] < 1.0, (fat["rate"], thin["rate"])
 
 
 def main():

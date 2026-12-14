@@ -1,0 +1,132 @@
+"""Collision: the arm is a chain of capsules, and the world is a floor and itself.
+
+The kinematics answer where the arm can reach and the dynamics answer what it costs to hold. This
+answers the third question a real cell asks before any of that matters: does the arm hit itself or
+the floor on the way there?
+
+Every link is a capsule: a line segment with a radius. The check is then the distance between two
+segments, minus the two radii, and a floor test on the lowest point of each capsule. Links that share
+a joint are skipped, because they touch at that joint by construction and reporting it would say
+every pose collides.
+
+The radii are **assumed** for an arm this size, like every other dimension in this package. They are
+the one number that decides how much of the reachable set survives, so the README reports the sweep
+both ways.
+"""
+import math
+from itertools import combinations
+from typing import Iterable
+
+import numpy as np
+
+from . import robot as rb
+
+#: capsule radii, m, from the base up: base column, upper arm, forearm, wrist housing, tool
+RADII = np.array([0.055, 0.045, 0.035, 0.030, 0.025])
+
+#: pairs that share a joint and are allowed to touch: (0,1), (1,2), (2,3), (3,4)
+ADJACENT = {(0, 1), (1, 2), (2, 3), (3, 4)}
+
+#: the arm is assumed bolted to a pedestal above the table, so the floor test is against this plane
+PEDESTAL_M = 0.35
+FLOOR_Z = -PEDESTAL_M
+
+
+def segments(q) -> list[tuple[np.ndarray, np.ndarray]]:
+    """The capsule axes: base column, upper arm, forearm, wrist housing, tool stub."""
+    out, _ = rb.frames(q)
+    pts = [np.zeros(3), out[2][:3, 3], out[4][:3, 3], out[6][:3, 3], out[-1][:3, 3]]
+    return [(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+
+
+def segment_distance(p1, q1, p2, q2) -> float:
+    """Shortest distance between two line segments, the standard clamped-parameter solution."""
+    p1, q1, p2, q2 = (np.asarray(v, dtype=float) for v in (p1, q1, p2, q2))
+    d1, d2 = q1 - p1, q2 - p2
+    r = p1 - p2
+    a = float(d1 @ d1)
+    e = float(d2 @ d2)
+    f = float(d2 @ r)
+    if a <= 1e-12 and e <= 1e-12:
+        return float(np.linalg.norm(r))
+    if a <= 1e-12:
+        s, t = 0.0, min(max(f / e, 0.0), 1.0)
+    else:
+        c = float(d1 @ r)
+        if e <= 1e-12:
+            t, s = 0.0, min(max(-c / a, 0.0), 1.0)
+        else:
+            b = float(d1 @ d2)
+            denom = a * e - b * b
+            s = min(max((b * f - c * e) / denom, 0.0), 1.0) if denom > 1e-12 else 0.0
+            t = (b * s + f) / e
+            if t < 0.0:
+                t, s = 0.0, min(max(-c / a, 0.0), 1.0)
+            elif t > 1.0:
+                t, s = 1.0, min(max((b - c) / a, 0.0), 1.0)
+    closest_1, closest_2 = p1 + d1 * s, p2 + d2 * t
+    return float(np.linalg.norm(closest_1 - closest_2))
+
+
+def clearances(q, radii=None) -> dict[str, float]:
+    """Clearance for every pair of links and for the floor, in metres.
+
+    Positive means the surfaces are apart, negative means they overlap by that much. The value for
+    a pair is the axis distance minus both radii; the floor value is the lowest point of the capsules.
+    """
+    radii = RADII if radii is None else np.asarray(radii, dtype=float)
+    segs = segments(q)
+    out: dict[str, float] = {}
+    for i, j in combinations(range(len(segs)), 2):
+        if (i, j) in ADJACENT:
+            continue
+        gap = segment_distance(*segs[i], *segs[j]) - radii[i] - radii[j]
+        out["link%d-link%d" % (i + 1, j + 1)] = gap
+    # the base column is bolted to the pedestal, so it is not a floor collision case
+    for i, (a, b) in enumerate(segs[1:], start=1):
+        out["link%d-floor" % (i + 1)] = float(min(a[2], b[2]) - radii[i] - FLOOR_Z)
+    return out
+
+
+def worst(q, radii=None) -> tuple[str, float]:
+    """The tightest clearance and which pair owns it."""
+    c = clearances(q, radii)
+    name = min(c, key=lambda k: c[k])
+    return name, c[name]
+
+
+def free(q, radii=None, margin: float = 0.0) -> bool:
+    """True when every pair clears by ``margin``."""
+    return worst(q, radii)[1] > margin
+
+
+def sweep(n: int = 2000, seed: int = 0, radii=None, margin: float = 0.05) -> dict:
+    """How much of the reachable set is also collision-free, over random poses inside the limits."""
+    rng = np.random.default_rng(seed)
+    radii = RADII if radii is None else np.asarray(radii, dtype=float)
+    ok = 0
+    tightest = math.inf
+    worst_pair = None
+    for _ in range(n):
+        q = rb.random_config(rng, margin=0.05)
+        name, gap = worst(q, radii)
+        if gap > margin:
+            ok += 1
+        if gap < tightest:
+            tightest, worst_pair = gap, name
+    return {"poses": n, "free": ok, "rate": ok / n, "margin_m": margin,
+            "tightest_m": tightest, "tightest_pair": worst_pair}
+
+
+def to_markdown(q, radii=None) -> str:
+    radii = RADII if radii is None else np.asarray(radii, dtype=float)
+    c = clearances(q, radii)
+    name, gap = worst(q, radii)
+    lines = ["Pose: %s" % "  ".join("%+.2f" % v for v in np.asarray(q, dtype=float)), "",
+             "| pair | clearance (mm) |", "| --- | --- |"]
+    for k in sorted(c, key=lambda k: c[k]):
+        lines.append("| %s | %+.1f |" % (k, 1000.0 * c[k]))
+    lines.append("")
+    lines.append("Tightest: %s at %+.1f mm. Collision free: %s."
+                 % (name, 1000.0 * gap, "yes" if gap > 0 else "no"))
+    return "\n".join(lines)

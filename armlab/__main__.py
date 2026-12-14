@@ -6,7 +6,7 @@ import sys
 
 import numpy as np
 
-from . import bench, dynamics, ik, path as path_mod, robot as rb, timing
+from . import bench, collision, dynamics, ik, path as path_mod, robot as rb, timing
 
 
 def _pose(x, y, z, yaw, pitch, roll):
@@ -161,6 +161,35 @@ def cmd_path(args):
     return r
 
 
+def cmd_collide(args):
+    """Clearances for one pose, or how much of the reachable set survives collision checking."""
+    if args.sweep:
+        r = collision.sweep(n=args.poses, radii=collision.RADII * args.radius_scale,
+                            margin=args.margin)
+        if args.json:
+            print(json.dumps(r, indent=1))
+            return r
+        print("| what | value |")
+        print("| --- | --- |")
+        print("| poses checked | %d |" % r["poses"])
+        print("| collision free | %d (%.1f%%) |" % (r["free"], 100 * r["rate"]))
+        print("| margin required | %.0f mm |" % (1000 * r["margin_m"]))
+        print("| tightest pose | %+.1f mm on %s |" % (1000 * r["tightest_m"], r["tightest_pair"]))
+        print("")
+        print("Capsule radii scaled by %.2f. Random poses inside the joint limits, not the reachable"
+              " slice, so this is an upper bound on what survives." % args.radius_scale)
+        return r
+    q = np.array(args.q or [0.0] * 6, dtype=float)
+    if args.json:
+        print(json.dumps({"q": q.tolist(), "clearance": collision.clearances(q)}, indent=1))
+        return
+    print(collision.to_markdown(q))
+    print("")
+    print("Capsule radii are assumed (%.0f-%.0f mm) and the arm is taken to sit %.0f mm above the"
+          " table." % (1000 * collision.RADII.min(), 1000 * collision.RADII.max(),
+                       1000 * collision.PEDESTAL_M))
+
+
 def cmd_bench(args):
     b = bench.run(full=not args.quick)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -232,6 +261,14 @@ def main(argv=None):
     pa.add_argument("--seed", type=float, nargs=6)
     pa.add_argument("--json", action="store_true")
     pa.set_defaults(func=cmd_path)
+    co = sub.add_parser("collide", help="capsule clearances: self-collision and the floor")
+    co.add_argument("--q", type=float, nargs=6)
+    co.add_argument("--sweep", action="store_true", help="check random poses instead of one")
+    co.add_argument("--poses", type=int, default=2000)
+    co.add_argument("--margin", type=float, default=0.05)
+    co.add_argument("--radius-scale", type=float, default=1.0)
+    co.add_argument("--json", action="store_true")
+    co.set_defaults(func=cmd_collide)
     b = sub.add_parser("bench", help="re-run the measurements and write results/")
     b.add_argument("--quick", action="store_true")
     b.set_defaults(func=cmd_bench)
