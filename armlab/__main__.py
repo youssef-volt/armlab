@@ -6,7 +6,7 @@ import sys
 
 import numpy as np
 
-from . import bench, dynamics, ik, robot as rb, timing
+from . import bench, dynamics, ik, path as path_mod, robot as rb, timing
 
 
 def _pose(x, y, z, yaw, pitch, roll):
@@ -139,6 +139,28 @@ def cmd_torque(args):
     return r
 
 
+def cmd_path(args):
+    """Follow a Cartesian line or circle: path error, branch continuity, joint speed."""
+    if args.line:
+        pts = path_mod.line(args.line[:3], args.line[3:], n=args.points)
+        kind = "Line"
+    elif args.circle:
+        pts = path_mod.circle(args.circle[:3], args.circle[3], n=args.points, plane=args.plane)
+        kind = "Circle"
+    else:
+        raise SystemExit("give --line x0 y0 z0 x1 y1 z1 or --circle cx cy cz r")
+    seed = np.array(args.seed, dtype=float) if args.seed else None
+    r = path_mod.follow(pts, seed=seed, feed_mps=args.feed)
+    if args.json:
+        print(json.dumps(r, indent=1))
+        return r
+    print(path_mod.to_markdown(kind, r))
+    print("")
+    print("Closed-form IK at every point, each solved on the branch nearest the previous one. "
+          "No dynamics: the speed column is the feed rate divided into joint motion, not a torque.")
+    return r
+
+
 def cmd_bench(args):
     b = bench.run(full=not args.quick)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -201,6 +223,15 @@ def main(argv=None):
     d.add_argument("--payload", type=float, default=0.0)
     d.add_argument("--json", action="store_true")
     d.set_defaults(func=cmd_dyn)
+    pa = sub.add_parser("path", help="follow a Cartesian line or circle through the solver")
+    pa.add_argument("--line", type=float, nargs=6, metavar="XYZ")
+    pa.add_argument("--circle", type=float, nargs=4, metavar="XYZR")
+    pa.add_argument("--plane", default="xy", choices=["xy", "xz", "yz"])
+    pa.add_argument("--feed", type=float, default=0.1, help="tool feed rate, m/s")
+    pa.add_argument("--points", type=int, default=101)
+    pa.add_argument("--seed", type=float, nargs=6)
+    pa.add_argument("--json", action="store_true")
+    pa.set_defaults(func=cmd_path)
     b = sub.add_parser("bench", help="re-run the measurements and write results/")
     b.add_argument("--quick", action="store_true")
     b.set_defaults(func=cmd_bench)

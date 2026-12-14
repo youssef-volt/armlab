@@ -10,7 +10,7 @@ import numpy as np
 from matplotlib.animation import FuncAnimation, PillowWriter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from armlab import dynamics, ik, robot as rb, timing
+from armlab import dynamics, ik, path, robot as rb, timing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "results")
@@ -18,6 +18,7 @@ BG = "#0e1116"
 FG = "#e6edf3"
 MUTED = "#9aa7b4"
 TEAL = "#12b886"
+ACCENT = "#e8590c"
 AMBER = "#f59f00"
 VIOLET = "#9775fa"
 GRID = "#222a33"
@@ -319,6 +320,46 @@ def fig_dyn_move():
     plt.close(fig)
 
 
+def fig_path():
+    """A circle followed through the solver: the path, the arm on it, and what it costs."""
+    pts = path.circle([0.28, 0.0, 0.40], 0.08, n=81)
+    r = path.follow(pts, feed_mps=0.05)
+    fig, axes = plt.subplots(1, 2, figsize=(9.8, 4.4),
+                             gridspec_kw={"width_ratios": [1.05, 1.0]})
+    ax = axes[0]
+    floor_grid(ax, half=0.42, step=0.14)
+    u, w = to2d(np.array(pts))
+    ax.plot(u, w, color=VIOLET, lw=2.2, label="commanded path")
+    for k, alpha in ((0, 0.35), (27, 0.6), (54, 0.9)):
+        draw_arm(ax, np.array(r["q"][k]), colour=TEAL, alpha=alpha, lw=2.2)
+    ax.scatter([u[0]], [w[0]], s=42, color=AMBER, zorder=5, label="start and end")
+    x0, y0, dx, dy = ax.dataLim.bounds
+    ax.set_xlim(x0 - 0.05 * dx, x0 + 1.05 * dx)
+    ax.set_ylim(y0 - 0.05 * dy, y0 + 1.05 * dy)
+    ax.set_xticks([]); ax.set_yticks([])
+    for side in ("top", "right", "bottom", "left"):
+        ax.spines[side].set_visible(False)
+    ax.legend(fontsize=8, facecolor=BG, edgecolor=GRID, labelcolor=FG, loc="lower left")
+    ax.set_title("a %.0f mm circle, followed at 50 mm/s" % (0.08 * 1000), fontsize=10, pad=6)
+
+    ax = axes[1]
+    speeds = np.array(r["max_joint_speed_rad_s"]) / np.array(timing.VMAX) * 100.0
+    bars = ax.bar(np.arange(1, 7), speeds, color=[TEAL if v <= 100 else AMBER for v in speeds])
+    top = max(115.0, speeds.max() * 1.25)
+    ax.set_ylim(0, top)
+    ax.axhline(100.0, color=ACCENT, ls="--", lw=1.2)
+    ax.text(0.55, 100.0 + top * 0.02, "joint speed limit", color=ACCENT, fontsize=8, va="bottom")
+    for i, v in enumerate(speeds):
+        ax.text(i + 1, v + top * 0.02, "%.0f%%" % v, ha="center", fontsize=8, color=FG)
+    ax.set_xticks(range(1, 7))
+    ax.set_xlabel("joint")
+    ax.set_ylabel("speed used, % of limit")
+    ax.set_title("max path error %.0e m, branch held" % r["max_pos_err_m"], fontsize=10, pad=6)
+    fig.tight_layout()
+    fig.savefig(os.path.join(RES, "path_follow.png"), bbox_inches="tight")
+    plt.close(fig)
+
+
 def main():
     b = load()
     fig_poses()
@@ -327,6 +368,7 @@ def main():
     fig_singularity(b)
     fig_time_scaling()
     fig_dyn_move()
+    fig_path()
     fig_animation()
     print("figures rebuilt from", os.path.join(RES, "bench.json"))
 

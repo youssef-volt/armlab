@@ -231,6 +231,61 @@ Masses, centres of mass and torque limits are **assumed** for an arm this size, 
 this table is statics: no inertia and no velocity term. The section below adds those, so the same
 question can be asked about a moving arm.
 
+## Following a path
+
+A joint-space move is the easy question. A path is the hard one: the tool has to stay on a curve
+in space, and the closed form hands back up to eight joint solutions for every pose on it, so two
+neighbouring points can belong to different branches. Each point is therefore solved with the
+previous joint vector as the preferred branch, which is what keeps the arm on one solution.
+
+```bash
+python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81
+```
+
+```
+Circle: 81 points, 0.503 m, feed 0.05 m/s, 10.05 s
+
+| what | value |
+| --- | --- |
+| max path error | 2.32e-16 m |
+| unreachable points | 0 |
+| largest joint step | 0.031 rad |
+| branch stayed put | yes |
+| joint speeds inside limits | yes |
+| worst joint | 1 at 12% of its limit |
+```
+
+Three numbers, three different questions. The path error is at machine precision because the
+closed form is exact and the pose asked for is the pose solved; anything larger would mean the
+solver had drifted. The largest joint step says the branch never flipped: on an 80 mm circle the
+biggest jump between neighbouring points is 0.031 rad, so the arm walks around the loop instead of
+lurching to another solution. The speed column is the feed rate turned into joint motion, and it is
+where a real path usually fails first.
+
+That last one is worth a second look, because it is the only number here that a person can move:
+
+| command | path | worst joint at that feed |
+| --- | --- | --- |
+| `--line ... --feed 0.1` | 0.269 m straight line | 18% of its limit |
+| `--line ... --feed 0.5` | the same line | 90% |
+| `--line ... --feed 1.0` | the same line | 180%, so the feed has to come down to 0.56 m/s |
+| `--circle ... --feed 0.05` | 0.503 m loop | 12% |
+
+<p align="center">
+  <img src="results/path_follow.png" alt="left: the arm at three poses along an 80 mm circle, with the commanded path drawn at the wrist; right: joint speed used as a share of each joint's limit, all far below the limit at a 50 mm/s feed" width="880">
+</p>
+
+<p align="center">
+  <sub>An 80 mm circle at 50 mm/s, solved point by point on one branch. The bars are the share of
+  each joint's speed limit the feed rate uses: at this feed the path is nowhere near the limit,
+  which is the point of the table above, where ten times the feed is.</sub>
+</p>
+
+A path that leaves the workspace is reported rather than clipped. A line from 0.30 m out to 0.62 m
+on the same axis is out of reach for 38 of its 101 points, the maximum distance from the commanded
+path is 0.108 m, and the joints are still returned for every point so the failure is visible in the
+numbers instead of in an exception.
+
 ## What a move costs
 
 Holding still is half the question. The other half is what the motors pay while the arm moves, and
@@ -313,7 +368,8 @@ python3 -m armlab reach --n 61
 python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1
 python3 -m armlab torque --payload-sweep
 python3 -m armlab dyn --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
-python3 tests/test_armlab.py     # 19 tests, no pytest needed
+python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81
+python3 tests/test_armlab.py     # 23 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
@@ -328,8 +384,9 @@ armlab/robot.py            geometry, forward kinematics twice, Jacobian, joint l
 armlab/ik.py               closed form (8 branches), damped least squares, branch choice
 armlab/timing.py           time scaling: trapezoidal profile under per-joint speed and acceleration limits
 armlab/dynamics.py         gravity torque, mass matrix, velocity term, inverse dynamics, payload sweep
+armlab/path.py             Cartesian line and circle following, branch continuity, feed-rate check
 armlab/bench.py            the measurements: round trip, seeds, reachability, singularity, timing
-armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque, dyn
+armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque, dyn, path
 demo/engine.js             the same kinematics in JavaScript, used by the page
 demo/index.html            the interactive page, no build step
 results/bench.json         every number in this README, with the poses behind it

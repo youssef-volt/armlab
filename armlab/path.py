@@ -1,0 +1,118 @@
+"""Following a Cartesian path: a line or a circle, through the solver, with a feed rate.
+
+The kinematics say where the tool can be. A path asks a harder question: can the arm walk from
+here to there without the joints jumping to a different solution halfway? The closed form returns
+up to eight solutions for every pose, and two adjacent points on a straight line can belong to
+different branches, which on a real machine is a lurch that no path planner would accept.
+
+So every point is solved with the previous joint vector as the preferred branch, which is what
+keeps the arm on one solution. What comes out is the honest three-part answer: how far the tool
+ends up from the path, whether any joint had to move faster than its limit to keep the feed rate,
+and where the arm left its own workspace.
+"""
+import math
+
+import numpy as np
+
+from . import ik, robot as rb
+
+
+def line(p0, p1, n=101):
+    """n points from p0 to p1, both ends included."""
+    p0 = np.asarray(p0, dtype=float)
+    p1 = np.asarray(p1, dtype=float)
+    if n < 2:
+        return [p0]
+    return [p0 + (p1 - p0) * (k / (n - 1.0)) for k in range(n)]
+
+
+def circle(centre, radius, n=101, plane="xy", phase=0.0):
+    """n points around a circle, the last one equal to the first so the loop closes."""
+    c = np.asarray(centre, dtype=float)
+    out = []
+    for k in range(n):
+        a = phase + 2.0 * math.pi * k / (n - 1.0)
+        d = np.array([math.cos(a), math.sin(a), 0.0]) * radius
+        if plane == "xz":
+            d = np.array([d[0], 0.0, d[1]])
+        elif plane == "yz":
+            d = np.array([0.0, d[0], d[1]])
+        out.append(c + d)
+    return out
+
+
+def follow(points, seed=None, feed_mps=0.1, vmax=None):
+    """Solve every point with the previous joint vector as the preferred branch.
+
+    Returns the joint path plus what a machine would care about: the Cartesian error at each
+    point, the largest joint step between neighbouring points, and the joint speed the feed rate
+    demands against the joint speed limit.
+    """
+    from . import timing
+    seed = np.zeros(6) if seed is None else np.asarray(seed, dtype=float)
+    vmax = timing.VMAX if vmax is None else np.asarray(vmax, dtype=float)
+    R = rb.forward(seed)[:3, :3]
+    q = seed.copy()
+    qs, errs, unreachable = [], [], []
+    for k, p in enumerate(points):
+        T = np.eye(4)
+        T[:3, :3] = R
+        T[:3, 3] = p
+        r = ik.solve(T, seed=q, prefer=q)
+        qs.append(r["q"])
+        errs.append(float(np.linalg.norm(rb.forward(r["q"])[:3, 3] - p)))
+        if not r["ok"]:
+            unreachable.append(k)
+        q = r["q"]
+    # feed rate -> time per segment -> joint speed
+    seg = [float(np.linalg.norm(np.asarray(points[k + 1]) - np.asarray(points[k])))
+           for k in range(len(points) - 1)]
+    length = float(sum(seg))
+    speeds = np.zeros(6)
+    steps = np.zeros(6)
+    for k in range(len(seg)):
+        if seg[k] <= 0:
+            continue
+        dt = seg[k] / feed_mps if feed_mps > 0 else float("inf")
+        dq = np.abs(ik.wrap(qs[k + 1] - qs[k]))
+        steps = np.maximum(steps, dq)
+        if dt < float("inf"):
+            speeds = np.maximum(speeds, dq / dt)
+    ratio = speeds / vmax
+    return {
+        "points": len(points),
+        "path_length_m": length,
+        "feed_mps": feed_mps,
+        "duration_s": length / feed_mps if feed_mps > 0 else None,
+        "q": [q.tolist() for q in qs],
+        "max_pos_err_m": float(np.max(errs)) if errs else None,
+        "mean_pos_err_m": float(np.mean(errs)) if errs else None,
+        "unreachable": unreachable,
+        "max_joint_step_rad": float(np.max(steps)) if len(steps) else 0.0,
+        "max_joint_speed_rad_s": speeds.tolist(),
+        "speed_ratio": ratio.tolist(),
+        "worst_joint": int(np.argmax(ratio)),
+        "worst_ratio": float(np.max(ratio)),
+        "within_speed_limits": bool(np.all(ratio <= 1.0)),
+        "continuous": bool(np.max(steps) < 0.5) if len(steps) else True,
+        "closes": bool(np.all(np.abs(ik.wrap(qs[-1] - qs[0])) < 1e-6)) if len(qs) > 1 else True,
+    }
+
+
+def to_markdown(kind, result):
+    lines = ["%s: %d points, %.3f m, feed %.2f m/s%s" % (
+        kind, result["points"], result["path_length_m"], result["feed_mps"],
+        "" if result["duration_s"] is None else ", %.2f s" % result["duration_s"]), "",
+        "| what | value |", "| --- | --- |",
+        "| max path error | %.2e m |" % result["max_pos_err_m"],
+        "| unreachable points | %d |" % len(result["unreachable"]),
+        "| largest joint step | %.3f rad |" % result["max_joint_step_rad"],
+        "| branch stayed put | %s |" % ("yes" if result["continuous"] else "no"),
+        "| joint speeds inside limits | %s |" % ("yes" if result["within_speed_limits"] else "no"),
+        "| worst joint | %d at %.0f%% of its limit |" % (result["worst_joint"] + 1,
+                                                         100 * result["worst_ratio"])]
+    if result["duration_s"] is not None and not result["within_speed_limits"]:
+        lines.append("")
+        lines.append("At this feed the path is faster than the joints can move, so the timing has to "
+                     "be slowed to about %.2f m/s." % (result["feed_mps"] / result["worst_ratio"]))
+    return "\n".join(lines)

@@ -5,7 +5,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from armlab import bench, dynamics, ik, robot as rb, timing
+from armlab import bench, dynamics, ik, path, robot as rb, timing
 
 
 def test_fk_agrees_with_screw_form():
@@ -223,6 +223,37 @@ def test_free_fall_conserves_energy_and_converges():
     _, fine = drift(1e-3)
     assert coarse < 0.02 * abs(e0), (coarse, e0)
     assert fine < 0.65 * coarse, (coarse, fine)
+
+
+def test_a_line_inside_the_workspace_is_followed_exactly():
+    r = path.follow(path.line([0.30, 0.0, 0.45], [0.20, 0.25, 0.45], n=61), feed_mps=0.1)
+    assert r["unreachable"] == [], r["unreachable"]
+    assert r["max_pos_err_m"] < 1e-9, r["max_pos_err_m"]
+    assert r["continuous"] and r["within_speed_limits"], r
+
+
+def test_the_branch_stays_put_along_a_circle():
+    r = path.follow(path.circle([0.28, 0.0, 0.40], 0.08, n=81), feed_mps=0.05)
+    assert r["closes"], "a closed loop must return to its starting joints"
+    assert r["max_joint_step_rad"] < 0.1, r["max_joint_step_rad"]
+    assert r["max_pos_err_m"] < 1e-9, r["max_pos_err_m"]
+
+
+def test_a_faster_feed_breaks_the_joint_speed_limit():
+    slow = path.follow(path.line([0.30, 0.0, 0.45], [0.20, 0.25, 0.45], n=61), feed_mps=0.1)
+    fast = path.follow(path.line([0.30, 0.0, 0.45], [0.20, 0.25, 0.45], n=61), feed_mps=1.0)
+    assert slow["within_speed_limits"] is True, slow["worst_ratio"]
+    assert fast["within_speed_limits"] is False, fast["worst_ratio"]
+    # ten times the feed is ten times the joint speed, so the ratio scales
+    assert abs(fast["worst_ratio"] / slow["worst_ratio"] - 10.0) < 0.5, (
+        fast["worst_ratio"], slow["worst_ratio"])
+
+
+def test_a_path_outside_the_workspace_is_reported_not_hidden():
+    r = path.follow(path.line([0.30, 0.0, 0.45], [0.62, 0.0, 0.45], n=61), feed_mps=0.1)
+    assert len(r["unreachable"]) > 0, "the far end of this line is out of reach"
+    assert r["max_pos_err_m"] > 1e-3, r["max_pos_err_m"]
+    assert len(r["q"]) == r["points"]
 
 
 def main():
