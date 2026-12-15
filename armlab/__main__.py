@@ -264,6 +264,30 @@ def cmd_encoder(args):
               % (r["counts"], r["step_deg"], r["median_mm"], r["p90_mm"], r["max_mm"]))
     return rows
 
+def cmd_calibrate(args):
+    """What measuring a few poses buys back from a wrong joint zero."""
+    rows = bench.calibrate_offsets(angles_deg=tuple(args.deg), pose_counts=tuple(args.poses),
+                                   n=args.test_poses)
+    if args.json:
+        print(json.dumps(rows, indent=2))
+        return rows
+    print("Tool error before and after solving for the joint zero offsets from a few measured poses, "
+          "on %d random in-limit configurations:" % args.test_poses)
+    print()
+    print("| joint zero offset | poses used | median before | median after | worst after | "
+          "median rotation after | largest offset left |")
+    print("| --- | --- | --- | --- | --- | --- | --- |")
+    for r in rows:
+        print("| %.2f deg | %d | %.3f mm | %.3f mm | %.3f mm | %.3f deg | %.3f deg |"
+              % (r["offset_deg"], r["poses"], r["median_before_mm"], r["median_after_mm"],
+                 r["max_after_mm"], r["median_rot_after_deg"], r["worst_residual_deg"]))
+    print()
+    print("The fit is linearised about the measured poses and the offset is the same magnitude on all "
+          "six joints, so this is the best case for a calibration, not a worst one. The rotation "
+          "column is what a position-only calibration cannot fix: the wrist-roll offset turns the "
+          "tool without moving its origin.")
+    return rows
+
 
 def cmd_offsets(args):
     """What a wrong joint zero costs at the tool: a bias, not noise."""
@@ -413,6 +437,14 @@ def main(argv=None):
     zo.add_argument("--joint", type=int, choices=range(1, 7), help="perturb only this joint")
     zo.add_argument("--json", action="store_true")
     zo.set_defaults(func=cmd_offsets)
+
+    ca = sub.add_parser("calibrate", help="what a few measured poses buy back from a wrong zero")
+    ca.add_argument("--deg", type=float, nargs="+", default=[0.05, 0.1, 0.2])
+    ca.add_argument("--poses", type=int, nargs="+", default=[3, 6, 12, 24],
+                    help="how many calibration poses to solve from")
+    ca.add_argument("--test-poses", type=int, default=200)
+    ca.add_argument("--json", action="store_true")
+    ca.set_defaults(func=cmd_calibrate)
 
     en = sub.add_parser("encoder", help="what joint encoder resolution costs at the tool")
     en.add_argument("--counts", type=int, nargs="+", default=[1024, 4096, 16384],

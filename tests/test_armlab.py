@@ -782,5 +782,21 @@ def test_single_joint_offset_examples_match_readme():
         assert line in text, (j, row)
 
 
+
+def test_calibration_from_a_few_poses_removes_the_tool_error():
+    from armlab import bench
+    rows = bench.calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 12), n=60)
+    three, twelve = rows
+    assert three["median_before_mm"] > 0.5, three
+    assert three["median_after_mm"] < 0.02 * three["median_before_mm"], three
+    assert twelve["median_after_mm"] <= three["median_after_mm"] + 0.002, (three, twelve)
+
+
+def test_position_only_calibration_leaves_the_wrist_roll_turned():
+    from armlab import bench
+    row = bench.calibrate_offsets(angles_deg=(0.2,), pose_counts=(12,), n=40)[0]
+    assert row["median_after_mm"] < 0.01, row
+    assert abs(row["median_rot_after_deg"] - 0.2) < 0.002, row
+
 if __name__ == "__main__":
     main()

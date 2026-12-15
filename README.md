@@ -446,6 +446,31 @@ python3 -m armlab offsets --joint 6 --deg 0.1
 Joint 6 rotates about the tool-origin axis in this model. A position-only check would miss its zero
 error. For an off-axis tool tip the same error can move the tip too.
 
+### What a calibration buys back
+
+A zero offset is only visible through what the tool does, and one pose gives three numbers for six
+unknowns. Measure the tool at a few known configurations, solve the linearised relation
+`dp = J(q) doff` for the offsets, and apply the correction:
+
+```bash
+python3 -m armlab calibrate --deg 0.1
+```
+```
+| joint zero offset | poses used | median before | median after | worst after | median rotation after | largest offset left |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.10 deg | 3 | 1.240 mm | 0.002 mm | 0.004 mm | 0.100 deg | 0.100 deg |
+| 0.10 deg | 6 | 1.240 mm | 0.001 mm | 0.003 mm | 0.100 deg | 0.100 deg |
+| 0.10 deg | 12 | 1.240 mm | 0.000 mm | 0.001 mm | 0.100 deg | 0.100 deg |
+| 0.10 deg | 24 | 1.240 mm | 0.001 mm | 0.001 mm | 0.100 deg | 0.100 deg |
+```
+
+Three poses are enough to take 1.24 mm of tool error to 2 um on this arm, which is the point: a zero
+offset is cheap to remove once something measures the tool, and expensive to leave in. The rotation
+column is the part a position-only calibration cannot fix. It stays at exactly the offset, because
+the wrist-roll zero turns the tool about its own axis and never moves the origin - the same blind
+spot the per-joint table above shows from the other side. A real calibration measures a 6-D pose, not
+a point.
+
 ## Following a path
 
 
@@ -701,7 +726,9 @@ statics cannot see, and it is the part that grows if the move is made faster.
 - **Timing is one machine, one run.** The closed-form figure is per solve of all eight branches; the
   numeric figure includes the line search. The ratio is what matters, not the absolute numbers.
 - **Joint zero offsets are a bias, not noise.** `armlab offsets` prices them (1.24 mm median at
-  0.1 degrees on every joint). `--joint` reports orientation as well as position.
+  0.1 degrees on every joint). `--joint` reports orientation as well as position, and `armlab
+  calibrate` prices what measuring the tool at a few poses buys back: 1.24 mm to 2 um from three
+  poses, with the wrist-roll component left in because position cannot see it.
 - **Joint resolution is not modelled anywhere else.** The solver, the path check and the demo all
   assume each joint lands exactly on the value commanded. `armlab encoder` prices what the encoder
   count size costs instead: 0.22 mm median, 0.68 mm worst at 4096 counts per revolution.
@@ -725,7 +752,7 @@ python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 
 python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down --margin 0.01 --refine
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 64 tests, no pytest needed
+python3 tests/test_armlab.py     # 66 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

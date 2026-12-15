@@ -272,6 +272,46 @@ def zero_offset(angles_deg=(0.05, 0.1, 0.2), n=200, seed=5, *, joint=None):
     return rows
 
 
+
+def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed=5):
+    """What a set of measured poses buys back from a wrong joint zero.
+
+    The offset is only observable through the tool position, and one pose gives three numbers for six
+    unknowns, so the question is how many poses make the fit well conditioned. This measures the tool
+    at a few known configurations, solves the linearised relation dp = J(q) doff for the offsets, and
+    then re-measures the tool error over the same 200 poses with the correction applied.
+    """
+    rng = np.random.default_rng(seed)
+    qs = [rb.random_config(rng, margin=0.05) for _ in range(n)]
+    signs = rng.choice([-1.0, 1.0], size=6)
+    rows = []
+    for a in angles_deg:
+        off = np.radians(a) * signs
+        before = sorted(1000.0 * float(np.linalg.norm(rb.forward(q + off)[:3, 3] - rb.forward(q)[:3, 3]))
+                        for q in qs)
+        for count in pose_counts:
+            cal_rng = np.random.default_rng(seed + 1000 + count)
+            cal = [rb.random_config(cal_rng, margin=0.05) for _ in range(count)]
+            A = np.vstack([rb.jacobian(q)[:3, :] for q in cal])
+            b = np.concatenate([rb.forward(q + off)[:3, 3] - rb.forward(q)[:3, 3] for q in cal])
+            off_hat, *_ = np.linalg.lstsq(A, b, rcond=None)
+            after, turn = [], []
+            for q in qs:
+                true, fixed = rb.forward(q), rb.forward(q + off - off_hat)
+                after.append(1000.0 * float(np.linalg.norm(fixed[:3, 3] - true[:3, 3])))
+                rel = true[:3, :3].T @ fixed[:3, :3]
+                turn.append(float(np.degrees(np.arccos(np.clip((np.trace(rel) - 1.0) / 2.0, -1.0, 1.0)))))
+            after.sort()
+            turn.sort()
+            rows.append({"offset_deg": a, "poses": count,
+                         "median_before_mm": round(before[len(before) // 2], 3),
+                         "median_after_mm": round(after[len(after) // 2], 3),
+                         "max_after_mm": round(after[-1], 3),
+                         "median_rot_after_deg": round(turn[len(turn) // 2], 4),
+                         "worst_residual_deg": round(float(np.degrees(np.abs(off - off_hat).max())), 4)})
+    return rows
+
+
 def timing(n=300, seed=3):
     rng = np.random.default_rng(seed)
     poses = [rb.forward(rb.random_config(rng, margin=0.05)) for _ in range(n)]
