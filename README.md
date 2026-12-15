@@ -456,13 +456,12 @@ unknowns. Measure the tool at a few known configurations, solve the linearised r
 python3 -m armlab calibrate --deg 0.1
 ```
 ```
-| joint zero offset | poses used | median before | median after | worst after | median rotation after | largest offset left |
-| --- | --- | --- | --- | --- | --- | --- |
-| 0.10 deg | 3 | 1.240 mm | 0.002 mm | 0.004 mm | 0.100 deg | 0.100 deg |
-| 0.10 deg | 6 | 1.240 mm | 0.001 mm | 0.003 mm | 0.100 deg | 0.100 deg |
-| 0.10 deg | 12 | 1.240 mm | 0.000 mm | 0.001 mm | 0.100 deg | 0.100 deg |
-| 0.10 deg | 24 | 1.240 mm | 0.001 mm | 0.001 mm | 0.100 deg | 0.100 deg |
-```
+| zero offset | poses | median before | median after | worst after | rotation after |
+| --- | --- | --- | --- | --- | --- |
+| 0.10 deg | 3 | 1.240 mm | 0.002 mm | 0.004 mm | 0.100 deg |
+| 0.10 deg | 6 | 1.240 mm | 0.001 mm | 0.003 mm | 0.100 deg |
+| 0.10 deg | 12 | 1.240 mm | 0.000 mm | 0.001 mm | 0.100 deg |
+| 0.10 deg | 24 | 1.240 mm | 0.001 mm | 0.001 mm | 0.100 deg |
 
 Three poses are enough to take 1.24 mm of tool error to 2 um on this arm, which is the point: a zero
 offset is cheap to remove once something measures the tool, and expensive to leave in. The rotation

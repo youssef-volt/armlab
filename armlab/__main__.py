@@ -274,13 +274,12 @@ def cmd_calibrate(args):
     print("Tool error before and after solving for the joint zero offsets from a few measured poses, "
           "on %d random in-limit configurations:" % args.test_poses)
     print()
-    print("| joint zero offset | poses used | median before | median after | worst after | "
-          "median rotation after | largest offset left |")
-    print("| --- | --- | --- | --- | --- | --- | --- |")
+    print("| zero offset | poses | median before | median after | worst after | rotation after |")
+    print("| --- | --- | --- | --- | --- | --- |")
     for r in rows:
-        print("| %.2f deg | %d | %.3f mm | %.3f mm | %.3f mm | %.3f deg | %.3f deg |"
+        print("| %.2f deg | %d | %.3f mm | %.3f mm | %.3f mm | %.3f deg |"
               % (r["offset_deg"], r["poses"], r["median_before_mm"], r["median_after_mm"],
-                 r["max_after_mm"], r["median_rot_after_deg"], r["worst_residual_deg"]))
+                 r["max_after_mm"], r["median_rot_after_deg"]))
     print()
     print("The fit is linearised about the measured poses and the offset is the same magnitude on all "
           "six joints, so this is the best case for a calibration, not a worst one. The rotation "
