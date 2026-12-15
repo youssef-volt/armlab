@@ -798,5 +798,12 @@ def test_position_only_calibration_leaves_the_wrist_roll_turned():
     assert row["median_after_mm"] < 0.01, row
     assert abs(row["median_rot_after_deg"] - 0.2) < 0.002, row
 
+
+def test_the_readme_code_fences_are_balanced():
+    """An unclosed fence swallows the rest of the page, which happened once while editing a table."""
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+    assert text.count("```") % 2 == 0, text.count("```")
+
 if __name__ == "__main__":
     main()

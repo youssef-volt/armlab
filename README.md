@@ -462,6 +462,7 @@ python3 -m armlab calibrate --deg 0.1
 | 0.10 deg | 6 | 1.240 mm | 0.001 mm | 0.003 mm | 0.100 deg |
 | 0.10 deg | 12 | 1.240 mm | 0.000 mm | 0.001 mm | 0.100 deg |
 | 0.10 deg | 24 | 1.240 mm | 0.001 mm | 0.001 mm | 0.100 deg |
+```
 
 Three poses are enough to take 1.24 mm of tool error to 2 um on this arm, which is the point: a zero
 offset is cheap to remove once something measures the tool, and expensive to leave in. The rotation
@@ -751,7 +752,7 @@ python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 
 python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down --margin 0.01 --refine
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 66 tests, no pytest needed
+python3 tests/test_armlab.py     # 67 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
