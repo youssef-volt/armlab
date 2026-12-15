@@ -824,5 +824,27 @@ def test_the_readme_path_encoder_block_is_what_the_command_prints():
             r["counts"], r["step_deg"], r["median_mm"], r["p90_mm"], r["max_mm"])
         assert line in text, line
 
+def test_the_urdf_is_the_same_robot_as_the_model():
+    """The export has to describe this arm, not a plausible one: compose the file and compare."""
+    import xml.etree.ElementTree as ET
+    import numpy as np
+    from armlab import robot, urdf
+    text = urdf.to_urdf()
+    root = ET.fromstring(text)
+    joints = root.findall("joint")
+    assert [j.get("type") for j in joints] == ["revolute"] * 6 + ["fixed"]
+    for j, lim in zip(joints[:6], robot.LIMITS):
+        axis = [float(v) for v in j.find("axis").get("xyz").split()]
+        assert sum(abs(a) for a in axis) == 1.0, axis
+        got = j.find("limit")
+        assert abs(float(got.get("lower")) - lim[0]) < 1e-9
+        assert abs(float(got.get("upper")) - lim[1]) < 1e-9
+    rng = np.random.default_rng(7)
+    for _ in range(6):
+        q = rng.uniform(-1.0, 1.0, 6)
+        err = np.abs(urdf.chain(text, q) - robot.forward(q)).max()
+        assert err < 1e-12, err
+
+
 if __name__ == "__main__":
     main()
