@@ -241,6 +241,9 @@ move, at the same pace, against payload:
 | 1.3 kg | 112% of joint 2 | 3.84x the time, 2.95 s |
 | 1.4 kg | 118% of joint 2 | does not fit at any speed |
 
+The table is checked against `results/torque_scale.json` by the test suite, cell by cell, so a
+hand-edited number fails rather than ageing quietly; `python3 tools/torque_scale.py` rebuilds it.
+
 The last row is the interesting one. Past about 1.35 kg the move does not fit at twelve times the
 time either, because the torque that fails is no longer inertial: at the worst pose along the path
 the arm needs 12.5 N m just to hold 1.4 kg up against a 12 N m joint limit. No amount of slowing
@@ -639,6 +642,7 @@ python3 -m armlab fk 0 0.4 -0.9 0 0.6 0
 python3 -m armlab reach --n 61
 python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1
 python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1 --torque --payload 1.2
+python3 tools/torque_scale.py    # the payload table, from the computation
 python3 -m armlab torque --payload-sweep
 python3 -m armlab dyn --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
 python3 -m armlab path --circle 0.28 0.0 0.40 0.08 --feed 0.05 --points 81 --margin 0.02
@@ -646,7 +650,7 @@ python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 
 python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down --margin 0.01 --refine
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 57 tests, no pytest needed
+python3 tests/test_armlab.py     # 58 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

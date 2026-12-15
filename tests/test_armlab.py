@@ -675,5 +675,34 @@ def test_refinement_finds_more_of_a_blocked_region():
     assert len(fine["blocked"]) / fine["points"] > 0.5, (len(fine["blocked"]), fine["points"])
 
 
+def test_the_readme_payload_table_matches_the_committed_sweep():
+    """The payload table is hand-written; check every cell against results/torque_scale.json."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "results", "torque_scale.json")) as fh:
+        rep = json.load(fh)
+    by = {r["payload_kg"]: r for r in rep["rows"]}
+    text = open(os.path.join(root, "README.md")).read()
+    block = text[text.index("| payload | torque at 0.767 s | what it takes |"):]
+    rows = [l for l in block.split("\n\n")[0].splitlines() if l.startswith("|")][2:]
+    assert len(rows) == 6, rows
+    bad = []
+    for line in rows:
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        payload = 0.0 if cells[0] == "none" else float(cells[0].split()[0])
+        r = by[payload]
+        if abs(float(cells[1].split("%")[0]) - 100.0 * r["usage_at_timed"]) > 0.6:
+            bad.append((payload, "torque", cells[1], r["usage_at_timed"]))
+        if r["fits_as_timed"]:
+            want = "fits as timed"
+        elif r["scale"] is None:
+            want = "does not fit at any speed"
+        else:
+            want = "%.2fx the time, %.2f s" % (r["scale"], r["duration_s"])
+        if cells[2] != want:
+            bad.append((payload, "takes", cells[2], want))
+    assert not bad, bad
+
+
 if __name__ == "__main__":
     main()
