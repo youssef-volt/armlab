@@ -6,7 +6,8 @@ import sys
 
 import numpy as np
 
-from . import bench, collision, dynamics, ik, pathsweep, path as path_mod, robot as rb, timing
+from . import (bench, collision, dynamics, ik, pathsweep, path as path_mod, robot as rb,
+               timing, urdf as urdf_mod)
 
 
 def _pose(x, y, z, yaw, pitch, roll):
@@ -354,6 +355,24 @@ def cmd_reach(args):
               1000 * r["margin_m"], r["blocked_cells"], r["reachable_cells"]))
 
 
+def cmd_urdf(args):
+    """Print the arm as a URDF, or write it to a file."""
+    text = urdf_mod.to_urdf()
+    if args.out:
+        with open(args.out, "w") as fh:
+            fh.write(text)
+        if args.check_q:
+            q = np.array(args.check_q, dtype=float)
+            d = np.abs(urdf_mod.chain(text, q) - rb.forward(q)).max()
+            print("wrote %s, %d bytes; URDF chain vs forward kinematics: %.2e"
+                  % (args.out, len(text), d))
+        else:
+            print("wrote %s, %d bytes" % (args.out, len(text)))
+        return text
+    sys.stdout.write(text)
+    return text
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="armlab", description="6R arm kinematics, measured.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -440,6 +459,12 @@ def main(argv=None):
     co.add_argument("--radius-scale", type=float, default=1.0)
     co.add_argument("--json", action="store_true")
     co.set_defaults(func=cmd_collide)
+    u = sub.add_parser("urdf", help="the arm as a URDF, for another tool to load")
+    u.add_argument("--out", help="write to this path instead of stdout")
+    u.add_argument("--check-q", type=float, nargs=6,
+                   help="with --out, also print how far the URDF chain is from forward kinematics")
+    u.set_defaults(func=cmd_urdf)
+
     b = sub.add_parser("bench", help="re-run the measurements and write results/")
     b.add_argument("--quick", action="store_true")
     b.set_defaults(func=cmd_bench)
