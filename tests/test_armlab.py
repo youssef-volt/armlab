@@ -704,5 +704,35 @@ def test_the_readme_payload_table_matches_the_committed_sweep():
     assert not bad, bad
 
 
+def test_the_readme_encoder_table_matches_the_bench():
+    """The encoder table is hand-written; check every cell against results/bench.json."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "results", "bench.json")) as fh:
+        rep = json.load(fh)
+    rows_src = rep["encoder"]
+    text = open(os.path.join(root, "README.md")).read()
+    block = text[text.index("| encoder counts per rev | joint step | median | p90 | worst |"):]
+    rows = [l for l in block.split("\n\n")[0].splitlines() if l.startswith("|")][2:]
+    assert len(rows) == len(rows_src), (len(rows), len(rows_src))
+    bad = []
+    for line, r in zip(rows, rows_src):
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        want = ["%d" % r["counts"], "%.3f deg" % r["step_deg"], "%.3f mm" % r["median_mm"],
+                "%.3f mm" % r["p90_mm"], "%.3f mm" % r["max_mm"]]
+        if cells != want:
+            bad.append((cells, want))
+    assert not bad, bad
+
+
+def test_the_encoder_error_follows_the_count_size():
+    # four times the counts, roughly four times less error, and the worst case a few times the median
+    from armlab import bench
+    rows = bench.encoder(counts=(1024, 4096), n=120)
+    ratio = rows[0]["median_mm"] / rows[1]["median_mm"]
+    assert 3.4 < ratio < 5.0, ratio
+    assert rows[1]["max_mm"] > 2.0 * rows[1]["median_mm"], rows[1]
+
+
 if __name__ == "__main__":
     main()

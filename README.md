@@ -379,6 +379,34 @@ Masses, centres of mass and torque limits are **assumed** for an arm this size, 
 this table is statics: no inertia and no velocity term. The section below adds those, so the same
 question can be asked about a moving arm.
 
+### What the encoders cost
+
+Every number above assumes the joints land exactly where they are told. They do not: an encoder
+reports a whole number of counts per revolution, so the joint the controller holds is the one it
+asked for rounded to the nearest count, and the tool pays for that through the Jacobian. `armlab
+encoder` measures it over 200 random in-limit configurations:
+
+```bash
+python3 -m armlab encoder
+```
+```
+| encoder counts per rev | joint step | median | p90 | worst |
+| --- | --- | --- | --- | --- |
+| 1024 | 0.352 deg | 0.891 mm | 1.670 mm | 2.341 mm |
+| 4096 | 0.088 deg | 0.218 mm | 0.412 mm | 0.684 mm |
+| 16384 | 0.022 deg | 0.052 mm | 0.105 mm | 0.182 mm |
+```
+
+The error follows the joint step, so four times the counts is four times less error: 0.89 mm median
+at 1024 counts per revolution, 0.22 at 4096 and 0.05 at 16384. The spread matters as much as the
+median. At 4096 counts the worst configuration is 0.68 mm, three times its median, because an
+extended arm multiplies the same angle error into a longer distance.
+
+Two practical readings. A 150 mm stroke checked to a millimetre is inside the resolution of a 1024
+count encoder, so the path numbers in this README are about geometry and not about how closely a real
+arm would follow them. And a millimetre tolerance is a claim about the encoders unless it is several
+times 0.2 mm.
+
 ## Following a path
 
 A joint-space move is the easy question. A path is the hard one: the tool has to stay on a curve
@@ -488,6 +516,7 @@ point of the slice and classifies each one by the first thing that stops it.
 
 ```bash
 python3 -m armlab sweep --nx 49 --nz 31
+python3 -m armlab encoder    # what the encoder count size costs at the tool
 ```
 
 ```
@@ -630,6 +659,9 @@ statics cannot see, and it is the part that grows if the move is made faster.
   gives a different map.
 - **Timing is one machine, one run.** The closed-form figure is per solve of all eight branches; the
   numeric figure includes the line search. The ratio is what matters, not the absolute numbers.
+- **Joint resolution is not modelled anywhere else.** The solver, the path check and the demo all
+  assume each joint lands exactly on the value commanded. `armlab encoder` prices what the encoder
+  count size costs instead: 0.22 mm median, 0.68 mm worst at 4096 counts per revolution.
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there.
 
@@ -650,7 +682,7 @@ python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 
 python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down --margin 0.01 --refine
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 58 tests, no pytest needed
+python3 tests/test_armlab.py     # 60 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

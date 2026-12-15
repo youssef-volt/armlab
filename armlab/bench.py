@@ -206,6 +206,31 @@ def singularity(n=160):
     return {"tool_path": path, "manipulability": w, "iterations": iters}
 
 
+def encoder(counts=(1024, 4096, 16384), n=200, seed=5):
+    """What the joint encoders cost: the tool position error from rounding the joint vector.
+
+    A joint encoder reports a finite number of counts per revolution, so the joint vector the
+    controller actually holds is the one it asked for, rounded to the nearest count. The tool pays
+    for that through the Jacobian: a long stretched-out arm multiplies the same angle error into a
+    longer distance, which is why the worst case is several times the median.
+    """
+    rng = np.random.default_rng(seed)
+    qs = [rb.random_config(rng, margin=0.05) for _ in range(n)]
+    rows = []
+    for c in counts:
+        step = 2.0 * np.pi / c
+        err = []
+        for q in qs:
+            qq = np.round(q / step) * step
+            err.append(1000.0 * float(np.linalg.norm(rb.forward(qq)[:3, 3] - rb.forward(q)[:3, 3])))
+        err.sort()
+        rows.append({"counts": c, "step_deg": 360.0 / c,
+                     "median_mm": round(err[len(err) // 2], 3),
+                     "p90_mm": round(err[int(0.9 * len(err))], 3),
+                     "max_mm": round(err[-1], 3)})
+    return rows
+
+
 def timing(n=300, seed=3):
     rng = np.random.default_rng(seed)
     poses = [rb.forward(rb.random_config(rng, margin=0.05)) for _ in range(n)]
@@ -231,6 +256,7 @@ def run(full=True):
         "reachability": reachability(nx=61 if full else 21, nz=49 if full else 15),
         "singularity": singularity(n=160 if full else 40),
         "timing": timing(n=300 if full else 40),
+        "encoder": encoder(n=200 if full else 40),
         "geometry": {"L1": rb.L1, "L2": rb.L2, "L3": rb.L3, "L6": rb.L6,
                      "limits_deg": np.degrees(rb.LIMITS).round(1).tolist()},
     }
@@ -261,6 +287,9 @@ def to_markdown(b):
         "| numeric iterations, median | %s |" % nu["iterations_median"],
         "| closed form per solve | %.3f ms |" % t["closed_form_ms"],
         "| numeric per solve | %.3f ms |" % t["numeric_ms"],
+        "| encoder counts per rev, tool error median | %s |" % (
+            ", ".join("%d: %.3f mm" % (e["counts"], e["median_mm"]) for e in b["encoder"])
+            if b.get("encoder") else "not run"),
         "| reachable slice | %.1f%% of the window |" % (100 * b["reachability"]["fraction"]),
         "| of that, blocked by the floor or itself | %.1f%% |"
         % (100 * (b["reachability"].get("fraction_of_reachable_blocked") or 0.0)),
