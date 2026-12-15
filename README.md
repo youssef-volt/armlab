@@ -407,7 +407,33 @@ count encoder, so the path numbers in this README are about geometry and not abo
 arm would follow them. And a millimetre tolerance is a claim about the encoders unless it is several
 times 0.2 mm.
 
+### The other half: a zero offset does not average out
+
+Rounding is noise. A joint zero that is set a little wrong is a bias: the encoder reads the joint
+correctly, the joint's zero is not where the controller thinks it is, and the same error is there
+every time the arm goes to that pose. Averaging ten moves does not touch it.
+
+```bash
+python3 -m armlab offsets
+```
+```
+| joint zero offset | median | p90 | worst |
+| --- | --- | --- | --- |
+| 0.05 deg | 0.620 mm | 0.829 mm | 1.075 mm |
+| 0.10 deg | 1.240 mm | 1.659 mm | 2.150 mm |
+| 0.20 deg | 2.482 mm | 3.320 mm | 4.299 mm |
+```
+
+Put the two tables side by side and the priority is obvious. A 4096 count encoder costs 0.22 mm of
+noise at the tool; a 0.1 degree zero error costs 1.24 mm of bias, six times as much, and no amount of
+repeating the move reduces it. If a millimetre matters, calibrating the joint zeros is worth more
+than the next size of encoder.
+
+The offset here is the same magnitude on all six joints with random signs, which is the pessimistic
+case: a zero error on one joint only costs less, and one on the base joint costs more.
+
 ## Following a path
+
 
 A joint-space move is the easy question. A path is the hard one: the tool has to stay on a curve
 in space, and the closed form hands back up to eight joint solutions for every pose on it, so two
@@ -517,6 +543,7 @@ point of the slice and classifies each one by the first thing that stops it.
 ```bash
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab encoder    # what the encoder count size costs at the tool
+python3 -m armlab offsets    # what a wrong joint zero costs at the tool
 ```
 
 ```
@@ -659,6 +686,8 @@ statics cannot see, and it is the part that grows if the move is made faster.
   gives a different map.
 - **Timing is one machine, one run.** The closed-form figure is per solve of all eight branches; the
   numeric figure includes the line search. The ratio is what matters, not the absolute numbers.
+- **Joint zero offsets are a bias, not noise.** `armlab offsets` prices them (1.24 mm median at
+  0.1 degrees on every joint) and they do not average out, unlike the encoder rounding above.
 - **Joint resolution is not modelled anywhere else.** The solver, the path check and the demo all
   assume each joint lands exactly on the value commanded. `armlab encoder` prices what the encoder
   count size costs instead: 0.22 mm median, 0.68 mm worst at 4096 counts per revolution.
@@ -682,7 +711,7 @@ python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 
 python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down --margin 0.01 --refine
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 60 tests, no pytest needed
+python3 tests/test_armlab.py     # 62 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

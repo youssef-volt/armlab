@@ -734,5 +734,34 @@ def test_the_encoder_error_follows_the_count_size():
     assert rows[1]["max_mm"] > 2.0 * rows[1]["median_mm"], rows[1]
 
 
+def test_the_readme_offset_table_matches_the_bench():
+    """The zero-offset table is hand-written; check every cell against results/bench.json."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "results", "bench.json")) as fh:
+        rep = json.load(fh)
+    src = rep["zero_offset"]
+    text = open(os.path.join(root, "README.md")).read()
+    block = text[text.index("| joint zero offset | median | p90 | worst |"):]
+    rows = [l for l in block.split("\n\n")[0].splitlines() if l.startswith("|")][2:]
+    assert len(rows) == len(src), (len(rows), len(src))
+    bad = []
+    for line, r in zip(rows, src):
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        want = ["%.2f deg" % r["offset_deg"], "%.3f mm" % r["median_mm"],
+                "%.3f mm" % r["p90_mm"], "%.3f mm" % r["max_mm"]]
+        if cells != want:
+            bad.append((cells, want))
+    assert not bad, bad
+
+
+def test_a_zero_offset_is_a_bias_and_the_encoder_is_noise():
+    from armlab import bench
+    off = bench.zero_offset(angles_deg=(0.1,), n=120)
+    enc = bench.encoder(counts=(4096,), n=120)
+    # the bias at 0.1 degrees is several times the rounding noise at 4096 counts
+    assert off[0]["median_mm"] > 4.0 * enc[0]["median_mm"], (off[0], enc[0])
+
+
 if __name__ == "__main__":
     main()

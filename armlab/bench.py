@@ -231,6 +231,31 @@ def encoder(counts=(1024, 4096, 16384), n=200, seed=5):
     return rows
 
 
+def zero_offset(angles_deg=(0.05, 0.1, 0.2), n=200, seed=5):
+    """The other half of the accuracy: a joint zero that is simply wrong.
+
+    Encoder rounding is noise: it changes every time the arm returns to the same pose. A zero offset
+    is a bias: the encoder reads a joint correctly but the joint's zero is set a little wrong, so the
+    same error is there on every move and averaging ten runs does not touch it. The offset is drawn
+    once per run with random signs, and every configuration pays it.
+    """
+    rng = np.random.default_rng(seed)
+    qs = [rb.random_config(rng, margin=0.05) for _ in range(n)]
+    signs = rng.choice([-1.0, 1.0], size=6)
+    rows = []
+    for a in angles_deg:
+        off = np.radians(a) * signs
+        err = []
+        for q in qs:
+            err.append(1000.0 * float(np.linalg.norm(rb.forward(q + off)[:3, 3] - rb.forward(q)[:3, 3])))
+        err.sort()
+        rows.append({"offset_deg": a,
+                     "median_mm": round(err[len(err) // 2], 3),
+                     "p90_mm": round(err[int(0.9 * len(err))], 3),
+                     "max_mm": round(err[-1], 3)})
+    return rows
+
+
 def timing(n=300, seed=3):
     rng = np.random.default_rng(seed)
     poses = [rb.forward(rb.random_config(rng, margin=0.05)) for _ in range(n)]
@@ -257,6 +282,7 @@ def run(full=True):
         "singularity": singularity(n=160 if full else 40),
         "timing": timing(n=300 if full else 40),
         "encoder": encoder(n=200 if full else 40),
+        "zero_offset": zero_offset(n=200 if full else 40),
         "geometry": {"L1": rb.L1, "L2": rb.L2, "L3": rb.L3, "L6": rb.L6,
                      "limits_deg": np.degrees(rb.LIMITS).round(1).tolist()},
     }
@@ -290,6 +316,9 @@ def to_markdown(b):
         "| encoder counts per rev, tool error median | %s |" % (
             ", ".join("%d: %.3f mm" % (e["counts"], e["median_mm"]) for e in b["encoder"])
             if b.get("encoder") else "not run"),
+        "| joint zero offset, tool error median | %s |" % (
+            ", ".join("%.2f deg: %.2f mm" % (z["offset_deg"], z["median_mm"])
+                      for z in b["zero_offset"]) if b.get("zero_offset") else "not run"),
         "| reachable slice | %.1f%% of the window |" % (100 * b["reachability"]["fraction"]),
         "| of that, blocked by the floor or itself | %.1f%% |"
         % (100 * (b["reachability"].get("fraction_of_reachable_blocked") or 0.0)),

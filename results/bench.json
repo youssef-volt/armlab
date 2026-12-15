@@ -506,7 +506,7 @@
    "converged": 562,
    "stalled before tolerance": 33
   },
-  "ms_per_solve": 7.059
+  "ms_per_solve": 7.052
  },
  "numeric_lm": {
   "poses": 1000,
@@ -577,7 +577,7 @@
    "converged": 582,
    "stalled before tolerance": 1
   },
-  "ms_per_solve": 23.872
+  "ms_per_solve": 23.891
  },
  "seeds": [
   {
@@ -8463,9 +8463,9 @@
   ]
  },
  "timing": {
-  "closed_form_ms": 0.168,
-  "numeric_ms": 6.402,
-  "speedup": 38.0
+  "closed_form_ms": 0.179,
+  "numeric_ms": 6.323,
+  "speedup": 35.3
  },
  "encoder": [
   {
@@ -8488,6 +8488,26 @@
    "median_mm": 0.052,
    "p90_mm": 0.105,
    "max_mm": 0.182
+  }
+ ],
+ "zero_offset": [
+  {
+   "offset_deg": 0.05,
+   "median_mm": 0.62,
+   "p90_mm": 0.829,
+   "max_mm": 1.075
+  },
+  {
+   "offset_deg": 0.1,
+   "median_mm": 1.24,
+   "p90_mm": 1.659,
+   "max_mm": 2.15
+  },
+  {
+   "offset_deg": 0.2,
+   "median_mm": 2.482,
+   "p90_mm": 3.32,
+   "max_mm": 4.299
   }
  ],
  "geometry": {

@@ -265,6 +265,27 @@ def cmd_encoder(args):
     return rows
 
 
+def cmd_offsets(args):
+    """What a wrong joint zero costs at the tool: a bias, not noise."""
+    rows = bench.zero_offset(angles_deg=tuple(args.deg), n=args.poses)
+    if args.json:
+        print(json.dumps(rows, indent=2))
+        return rows
+    print("Tool position error from a joint zero that is wrong by the same amount on every joint, "
+          "%d random in-limit configurations:" % args.poses)
+    print()
+    print("| joint zero offset | median | p90 | worst |")
+    print("| --- | --- | --- | --- |")
+    for r in rows:
+        print("| %.2f deg | %.3f mm | %.3f mm | %.3f mm |"
+              % (r["offset_deg"], r["median_mm"], r["p90_mm"], r["max_mm"]))
+    print()
+    print("This is a bias, not noise: the same error is there on every move to that pose, so "
+          "repeating the move does not average it away. The encoder table next to it is the noise "
+          "half of the same question.")
+    return rows
+
+
 def cmd_bench(args):
     b = bench.run(full=not args.quick)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -375,6 +396,12 @@ def main(argv=None):
     b = sub.add_parser("bench", help="re-run the measurements and write results/")
     b.add_argument("--quick", action="store_true")
     b.set_defaults(func=cmd_bench)
+
+    zo = sub.add_parser("offsets", help="what a wrong joint zero costs at the tool")
+    zo.add_argument("--deg", type=float, nargs="+", default=[0.05, 0.1, 0.2])
+    zo.add_argument("--poses", type=int, default=200)
+    zo.add_argument("--json", action="store_true")
+    zo.set_defaults(func=cmd_offsets)
 
     en = sub.add_parser("encoder", help="what joint encoder resolution costs at the tool")
     en.add_argument("--counts", type=int, nargs="+", default=[1024, 4096, 16384],
