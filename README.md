@@ -722,6 +722,25 @@ and the peak on joint 2 is 4.5 N*m, all of it gravity; at 0.47 s the peak is 5.5
 the shoulder torque on this move is the arm's own inertia rather than its weight. That is the part
 statics cannot see, and it is the part that grows if the move is made faster.
 
+## The arm as a file another tool can load
+
+Everything above is this repository's own geometry and its own solver. To use the arm somewhere
+else it has to leave in a format that software already reads, so `python3 -m armlab urdf` prints
+the same six-joint chain as a URDF, and `--out arm.urdf` writes it. The export is not trusted: the
+test parses the file, composes its joints in document order and compares the tool pose against
+`robot.forward` on six random joint vectors, which is how a URDF that is merely plausible gets
+caught. It currently agrees exactly.
+
+```bash
+python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2
+```
+
+`--check-q` prints the worst difference between the file's own chain and the model's forward
+kinematics (0.00e+00 here). The joint limits in the file are the ones in `robot.LIMITS`, written at
+full precision rather than rounded to millimetres of angle. Inertias, meshes and collision geometry
+are not in it: this arm has none of those measured, and a URDF with invented inertias would be a
+worse lie than a URDF with none.
+
 ## Limits
 
 - **Geometry, not hardware.** Link lengths are round numbers in the range of a small industrial arm.
@@ -775,7 +794,7 @@ python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 
 python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down --margin 0.01 --refine
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 69 tests, no pytest needed
+python3 tests/test_armlab.py     # 70 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
