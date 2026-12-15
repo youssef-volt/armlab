@@ -846,5 +846,16 @@ def test_the_urdf_is_the_same_robot_as_the_model():
         assert err < 1e-12, err
 
 
+def test_the_readme_badge_and_the_test_count_match_the_file():
+    """Two hand-maintained counts, one file: the badge said 15 while the file had 70."""
+    import re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    src = open(os.path.join(root, "tests", "test_armlab.py")).read()
+    n = len(re.findall(r"^def test_", src, flags=re.MULTILINE))
+    text = open(os.path.join(root, "README.md")).read()
+    assert "badge/tests-%d%%20passing" % n in text, n
+    assert "%d tests, no pytest needed" % n in text, n
+
+
 if __name__ == "__main__":
     main()
