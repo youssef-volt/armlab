@@ -409,9 +409,8 @@ times 0.2 mm.
 
 ### The other half: a zero offset does not average out
 
-Rounding is noise. A joint zero that is set a little wrong is a bias: the encoder reads the joint
-correctly, the joint's zero is not where the controller thinks it is, and the same error is there
-every time the arm goes to that pose. Averaging ten moves does not touch it.
+Rounding varies with the commanded joint angle; repeating exactly the same angle need not change
+it. A wrong joint zero is a fixed angular offset across all poses. Repeating a pose cannot remove it.
 
 ```bash
 python3 -m armlab offsets
@@ -425,12 +424,27 @@ python3 -m armlab offsets
 ```
 
 Put the two tables side by side and the priority is obvious. A 4096 count encoder costs 0.22 mm of
-noise at the tool; a 0.1 degree zero error costs 1.24 mm of bias, six times as much, and no amount of
-repeating the move reduces it. If a millimetre matters, calibrating the joint zeros is worth more
+median rounding error at the tool; a 0.1 degree offset on every joint gives 1.24 mm median error,
+about six times as much. If a millimetre matters, calibrating the joint zeros is worth more
 than the next size of encoder.
 
-The offset here is the same magnitude on all six joints with random signs, which is the pessimistic
-case: a zero error on one joint only costs less, and one on the base joint costs more.
+The first sweep applies the same magnitude to all six joints with fixed random signs. It is one
+combination, not a worst-case bound; errors from different joints can reinforce or cancel.
+
+To isolate a joint, use the same poses and measure both the tool origin and its orientation:
+
+```bash
+python3 -m armlab offsets --joint 1 --deg 0.1
+python3 -m armlab offsets --joint 6 --deg 0.1
+```
+
+| joint at 0.10 deg offset | median position | worst position | median rotation | worst rotation |
+| --- | --- | --- | --- | --- |
+| 1 | 0.445 mm | 1.040 mm | 0.100 deg | 0.100 deg |
+| 6 | 0.000 mm | 0.000 mm | 0.100 deg | 0.100 deg |
+
+Joint 6 rotates about the tool-origin axis in this model. A position-only check would miss its zero
+error. For an off-axis tool tip the same error can move the tip too.
 
 ## Following a path
 
@@ -687,7 +701,7 @@ statics cannot see, and it is the part that grows if the move is made faster.
 - **Timing is one machine, one run.** The closed-form figure is per solve of all eight branches; the
   numeric figure includes the line search. The ratio is what matters, not the absolute numbers.
 - **Joint zero offsets are a bias, not noise.** `armlab offsets` prices them (1.24 mm median at
-  0.1 degrees on every joint) and they do not average out, unlike the encoder rounding above.
+  0.1 degrees on every joint). `--joint` reports orientation as well as position.
 - **Joint resolution is not modelled anywhere else.** The solver, the path check and the demo all
   assume each joint lands exactly on the value commanded. `armlab encoder` prices what the encoder
   count size costs instead: 0.22 mm median, 0.68 mm worst at 4096 counts per revolution.
@@ -711,7 +725,7 @@ python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 
 python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down --margin 0.01 --refine
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 62 tests, no pytest needed
+python3 tests/test_armlab.py     # 64 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

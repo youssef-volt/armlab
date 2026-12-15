@@ -231,28 +231,44 @@ def encoder(counts=(1024, 4096, 16384), n=200, seed=5):
     return rows
 
 
-def zero_offset(angles_deg=(0.05, 0.1, 0.2), n=200, seed=5):
-    """The other half of the accuracy: a joint zero that is simply wrong.
+def zero_offset(angles_deg=(0.05, 0.1, 0.2), n=200, seed=5, *, joint=None):
+    """Measure the tool consequence of one fixed offset vector over many poses.
 
-    Encoder rounding is noise: it changes every time the arm returns to the same pose. A zero offset
-    is a bias: the encoder reads a joint correctly but the joint's zero is set a little wrong, so the
-    same error is there on every move and averaging ten runs does not touch it. The offset is drawn
-    once per run with random signs, and every configuration pays it.
+    With no joint selected, use the same magnitude on all joints with fixed random signs.
+    With a joint selected (1 to 6), report orientation error as well as tool-origin error.
+    These are geometry errors, not repeated-measurement noise.
     """
+    if n < 1 or any(not np.isfinite(a) or a < 0 for a in angles_deg):
+        raise ValueError("use at least one pose and finite nonnegative offset magnitudes")
+    if joint is not None and joint not in range(1, 7):
+        raise ValueError("joint must be 1 through 6")
     rng = np.random.default_rng(seed)
     qs = [rb.random_config(rng, margin=0.05) for _ in range(n)]
     signs = rng.choice([-1.0, 1.0], size=6)
+    if joint is not None:
+        signs = np.where(np.arange(1, 7) == joint, signs, 0.)
+
+    def stats(values, unit):
+        values.sort()
+        return {f"median_{unit}": round(values[len(values) // 2], 3),
+                f"p90_{unit}": round(values[int(0.9 * len(values))], 3),
+                f"max_{unit}": round(values[-1], 3)}
+
     rows = []
     for a in angles_deg:
         off = np.radians(a) * signs
-        err = []
+        err, angle = [], []
         for q in qs:
-            err.append(1000.0 * float(np.linalg.norm(rb.forward(q + off)[:3, 3] - rb.forward(q)[:3, 3])))
-        err.sort()
-        rows.append({"offset_deg": a,
-                     "median_mm": round(err[len(err) // 2], 3),
-                     "p90_mm": round(err[int(0.9 * len(err))], 3),
-                     "max_mm": round(err[-1], 3)})
+            true, biased = rb.forward(q), rb.forward(q + off)
+            err.append(1000.0 * float(np.linalg.norm(biased[:3, 3] - true[:3, 3])))
+            if joint is not None:
+                rel = true[:3, :3].T @ biased[:3, :3]
+                theta = np.arccos(np.clip((np.trace(rel) - 1.0) / 2.0, -1.0, 1.0))
+                angle.append(float(np.degrees(theta)))
+        row = {"offset_deg": a, **stats(err, "mm")}
+        if joint is not None:
+            row.update(joint=joint, **stats(angle, "deg"))
+        rows.append(row)
     return rows
 
 

@@ -763,5 +763,24 @@ def test_a_zero_offset_is_a_bias_and_the_encoder_is_noise():
     assert off[0]["median_mm"] > 4.0 * enc[0]["median_mm"], (off[0], enc[0])
 
 
+
+def test_wrist_roll_offset_changes_orientation_but_not_tool_origin():
+    from armlab import bench
+    row = bench.zero_offset(angles_deg=(0.2,), n=30, joint=6)[0]
+    assert row["max_mm"] == 0.0, row
+    assert row["median_deg"] == row["max_deg"] == 0.2, row
+
+
+def test_single_joint_offset_examples_match_readme():
+    from pathlib import Path
+    from armlab import bench
+    text = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+    for j in (1, 6):
+        row = bench.zero_offset(angles_deg=(0.1,), joint=j)[0]
+        line = "| %d | %.3f mm | %.3f mm | %.3f deg | %.3f deg |" % (
+            j, row["median_mm"], row["max_mm"], row["median_deg"], row["max_deg"])
+        assert line in text, (j, row)
+
+
 if __name__ == "__main__":
     main()

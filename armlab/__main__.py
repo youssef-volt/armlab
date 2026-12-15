@@ -267,22 +267,32 @@ def cmd_encoder(args):
 
 def cmd_offsets(args):
     """What a wrong joint zero costs at the tool: a bias, not noise."""
-    rows = bench.zero_offset(angles_deg=tuple(args.deg), n=args.poses)
+    try:
+        rows = bench.zero_offset(angles_deg=tuple(args.deg), n=args.poses, joint=args.joint)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     if args.json:
         print(json.dumps(rows, indent=2))
         return rows
-    print("Tool position error from a joint zero that is wrong by the same amount on every joint, "
-          "%d random in-limit configurations:" % args.poses)
+    if args.joint is None:
+        print("Tool position error from a joint zero that is wrong by the same amount on every joint, "
+              "%d random in-limit configurations:" % args.poses)
+        print()
+        print("| joint zero offset | median | p90 | worst |")
+        print("| --- | --- | --- | --- |")
+        for r in rows:
+            print("| %.2f deg | %.3f mm | %.3f mm | %.3f mm |"
+                  % (r["offset_deg"], r["median_mm"], r["p90_mm"], r["max_mm"]))
+    else:
+        print("Fixed offset on joint %d only, %d in-limit configurations:" % (args.joint, args.poses))
+        print()
+        print("| offset | median position | worst position | median rotation | worst rotation |")
+        print("| --- | --- | --- | --- | --- |")
+        for r in rows:
+            print("| %.2f deg | %.3f mm | %.3f mm | %.3f deg | %.3f deg |"
+                  % (r["offset_deg"], r["median_mm"], r["max_mm"], r["median_deg"], r["max_deg"]))
     print()
-    print("| joint zero offset | median | p90 | worst |")
-    print("| --- | --- | --- | --- |")
-    for r in rows:
-        print("| %.2f deg | %.3f mm | %.3f mm | %.3f mm |"
-              % (r["offset_deg"], r["median_mm"], r["p90_mm"], r["max_mm"]))
-    print()
-    print("This is a bias, not noise: the same error is there on every move to that pose, so "
-          "repeating the move does not average it away. The encoder table next to it is the noise "
-          "half of the same question.")
+    print("This is a bias: repeating the same pose does not average it away.")
     return rows
 
 
@@ -400,6 +410,7 @@ def main(argv=None):
     zo = sub.add_parser("offsets", help="what a wrong joint zero costs at the tool")
     zo.add_argument("--deg", type=float, nargs="+", default=[0.05, 0.1, 0.2])
     zo.add_argument("--poses", type=int, default=200)
+    zo.add_argument("--joint", type=int, choices=range(1, 7), help="perturb only this joint")
     zo.add_argument("--json", action="store_true")
     zo.set_defaults(func=cmd_offsets)
 
