@@ -250,6 +250,20 @@ def cmd_collide(args):
 
 def cmd_encoder(args):
     """The tool error a joint encoder's count size costs."""
+    if args.path:
+        rows = bench.encoder_on_path(counts=tuple(args.counts))
+        if args.json:
+            print(json.dumps(rows, indent=2))
+            return rows
+        print("Tool error along the circle path, after rounding every waypoint's joint vector to the "
+              "nearest encoder count:")
+        print()
+        print("| encoder counts per rev | joint step | median | p90 | worst |")
+        print("| --- | --- | --- | --- | --- |")
+        for r in rows:
+            print("| %d | %.3f deg | %.3f mm | %.3f mm | %.3f mm |"
+                  % (r["counts"], r["step_deg"], r["median_mm"], r["p90_mm"], r["max_mm"]))
+        return rows
     rows = bench.encoder(counts=tuple(args.counts), n=args.poses)
     if args.json:
         print(json.dumps(rows, indent=2))
@@ -450,6 +464,8 @@ def main(argv=None):
                     help="encoder counts per revolution")
     en.add_argument("--poses", type=int, default=200)
     en.add_argument("--json", action="store_true")
+    en.add_argument("--path", action="store_true",
+                    help="price the encoder along the circle path instead of at random poses")
     en.set_defaults(func=cmd_encoder)
 
     r = sub.add_parser("reach", help="how much of a vertical slice is reachable and collision free")

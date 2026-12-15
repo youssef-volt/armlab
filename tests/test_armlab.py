@@ -805,5 +805,24 @@ def test_the_readme_code_fences_are_balanced():
     text = (Path(__file__).resolve().parents[1] / "README.md").read_text()
     assert text.count("```") % 2 == 0, text.count("```")
 
+
+def test_the_encoder_costs_about_the_same_on_a_path_as_at_a_pose():
+    from armlab import bench
+    rows = bench.encoder_on_path(counts=(1024, 4096))
+    assert rows[0]["median_mm"] > rows[1]["median_mm"], rows
+    assert 0.1 < rows[1]["median_mm"] < 0.5, rows[1]
+    assert rows[1]["max_mm"] < 4.0 * rows[1]["median_mm"], rows[1]
+
+
+def test_the_readme_path_encoder_block_is_what_the_command_prints():
+    from pathlib import Path
+    from armlab import bench
+    rows = bench.encoder_on_path(counts=(1024, 4096, 16384))
+    text = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+    for r in rows:
+        line = "| %d | %.3f deg | %.3f mm | %.3f mm | %.3f mm |" % (
+            r["counts"], r["step_deg"], r["median_mm"], r["p90_mm"], r["max_mm"])
+        assert line in text, line
+
 if __name__ == "__main__":
     main()

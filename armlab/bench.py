@@ -231,6 +231,34 @@ def encoder(counts=(1024, 4096, 16384), n=200, seed=5):
     return rows
 
 
+
+def encoder_on_path(counts=(1024, 4096, 16384), centre=(0.28, 0.0, 0.40), radius=0.08,
+                    points=81, feed_mps=0.05, margin=0.02):
+    """What the encoder costs on a path, not just at a pose.
+
+    The pose table prices rounding at a random configuration; a path is a different question, because
+    the solver hands back joints that put the tool exactly on the curve and the encoder then moves
+    every one of them by up to half a count. This follows the README's circle, rounds the joint
+    vector at every waypoint, and measures how far the tool lands from the point it was sent to.
+    """
+    from . import path as path_mod
+    pts = path_mod.circle(centre, radius, points)
+    res = path_mod.follow(pts, feed_mps=feed_mps, margin=margin)
+    qs = np.array(res["q"])
+    rows = []
+    for c in counts:
+        step = 2.0 * np.pi / c
+        qq = np.round(qs / step) * step
+        err = sorted(1000.0 * float(np.linalg.norm(rb.forward(a)[:3, 3] - b))
+                     for a, b in zip(qq, pts))
+        rows.append({"counts": c, "step_deg": 360.0 / c,
+                     "median_mm": round(err[len(err) // 2], 3),
+                     "p90_mm": round(err[int(0.9 * len(err))], 3),
+                     "max_mm": round(err[-1], 3),
+                     "points": len(err)})
+    return rows
+
+
 def zero_offset(angles_deg=(0.05, 0.1, 0.2), n=200, seed=5, *, joint=None):
     """Measure the tool consequence of one fixed offset vector over many poses.
 

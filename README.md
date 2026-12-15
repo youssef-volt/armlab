@@ -407,6 +407,28 @@ count encoder, so the path numbers in this README are about geometry and not abo
 arm would follow them. And a millimetre tolerance is a claim about the encoders unless it is several
 times 0.2 mm.
 
+### The same encoder on a path
+
+The table above rounds a joint vector at a random pose. A path asks the same question at every
+waypoint: the solver puts the tool exactly on the curve, and then the encoder moves each joint by up
+to half a count. Follow the circle from "Following a path" and round every waypoint:
+
+```bash
+python3 -m armlab encoder --path
+```
+```
+| encoder counts per rev | joint step | median | p90 | worst |
+| --- | --- | --- | --- | --- |
+| 1024 | 0.352 deg | 0.828 mm | 1.343 mm | 1.905 mm |
+| 4096 | 0.088 deg | 0.233 mm | 0.373 mm | 0.482 mm |
+| 16384 | 0.022 deg | 0.056 mm | 0.099 mm | 0.119 mm |
+```
+
+The numbers land where the pose table said they would: 0.23 mm median at 4096 counts, 0.48 mm worst,
+against a path the solver otherwise follows to 1e-16 m. So the path figures in this README are a
+claim about geometry, and a real arm with a 4096 count encoder would follow the same curve about a
+quarter of a millimetre wide.
+
 ### The other half: a zero offset does not average out
 
 Rounding varies with the commanded joint angle; repeating exactly the same angle need not change
@@ -731,7 +753,8 @@ statics cannot see, and it is the part that grows if the move is made faster.
   poses, with the wrist-roll component left in because position cannot see it.
 - **Joint resolution is not modelled anywhere else.** The solver, the path check and the demo all
   assume each joint lands exactly on the value commanded. `armlab encoder` prices what the encoder
-  count size costs instead: 0.22 mm median, 0.68 mm worst at 4096 counts per revolution.
+  count size costs instead: 0.22 mm median, 0.68 mm worst at 4096 counts per revolution, and
+  `--path` puts the same number on a whole path (0.23 mm median, 0.48 mm worst on the circle).
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there.
 
@@ -752,7 +775,7 @@ python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 
 python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down --margin 0.01 --refine
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 67 tests, no pytest needed
+python3 tests/test_armlab.py     # 69 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
