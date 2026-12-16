@@ -301,13 +301,40 @@ def zero_offset(angles_deg=(0.05, 0.1, 0.2), n=200, seed=5, *, joint=None):
 
 
 
-def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed=5):
+def rotation_vector(R):
+    """Axis times angle of a rotation matrix, the smallest rotation that takes I to R."""
+    R = np.asarray(R, dtype=float)
+    cos = np.clip((np.trace(R) - 1.0) / 2.0, -1.0, 1.0)
+    theta = float(np.arccos(cos))
+    v = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
+    if theta < 1e-9:
+        return 0.5 * v
+    if np.pi - theta < 1e-6:
+        # Near a half turn the skew part vanishes; read the axis off the diagonal instead.
+        w, V = np.linalg.eigh(0.5 * (R + np.eye(3)))
+        return theta * V[:, int(np.argmax(w))]
+    return theta * v / (2.0 * np.sin(theta))
+
+
+def rotation_angle_deg(Ra, Rb):
+    """The angle of the smallest rotation that takes Rb to Ra, in degrees."""
+    rel = np.asarray(Ra, dtype=float)[:3, :3].T @ np.asarray(Rb, dtype=float)[:3, :3]
+    return float(np.degrees(np.arccos(np.clip((np.trace(rel) - 1.0) / 2.0, -1.0, 1.0))))
+
+
+def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed=5,
+                      use_orientation=False, rotation_weight_m=0.25):
     """What a set of measured poses buys back from a wrong joint zero.
 
-    The offset is only observable through the tool position, and one pose gives three numbers for six
+    The offset is only observable through what the tool does, and one pose gives three numbers for six
     unknowns, so the question is how many poses make the fit well conditioned. This measures the tool
     at a few known configurations, solves the linearised relation dp = J(q) doff for the offsets, and
     then re-measures the tool error over the same 200 poses with the correction applied.
+
+    With ``use_orientation`` the measurement is a full 6-D pose: the angular Jacobian rows join the
+    position rows, so the fit sees rotation as well as translation. Rotation is weighted by
+    ``rotation_weight_m`` (a length, so that a radian and a metre are comparable in one least-squares
+    problem); the weight changes the conditioning, not the answer, because the residual is consistent.
     """
     rng = np.random.default_rng(seed)
     qs = [rb.random_config(rng, margin=0.05) for _ in range(n)]
@@ -320,23 +347,49 @@ def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed
         for count in pose_counts:
             cal_rng = np.random.default_rng(seed + 1000 + count)
             cal = [rb.random_config(cal_rng, margin=0.05) for _ in range(count)]
-            A = np.vstack([rb.jacobian(q)[:3, :] for q in cal])
-            b = np.concatenate([rb.forward(q + off)[:3, 3] - rb.forward(q)[:3, 3] for q in cal])
-            off_hat, *_ = np.linalg.lstsq(A, b, rcond=None)
+            blocks, rhs = [], []
+            for q in cal:
+                J = rb.jacobian(q)
+                Tb, Tt = rb.forward(q + off), rb.forward(q)
+                blocks.append(J[:3, :])
+                rhs.append(Tb[:3, 3] - Tt[:3, 3])
+                if use_orientation:
+                    blocks.append(rotation_weight_m * J[3:, :])
+                    rhs.append(rotation_weight_m * rotation_vector(Tb[:3, :3] @ Tt[:3, :3].T))
+            off_hat, *_ = np.linalg.lstsq(np.vstack(blocks), np.concatenate(rhs), rcond=None)
             after, turn = [], []
             for q in qs:
                 true, fixed = rb.forward(q), rb.forward(q + off - off_hat)
                 after.append(1000.0 * float(np.linalg.norm(fixed[:3, 3] - true[:3, 3])))
-                rel = true[:3, :3].T @ fixed[:3, :3]
-                turn.append(float(np.degrees(np.arccos(np.clip((np.trace(rel) - 1.0) / 2.0, -1.0, 1.0)))))
+                turn.append(rotation_angle_deg(true, fixed))
             after.sort()
             turn.sort()
             rows.append({"offset_deg": a, "poses": count,
+                         "measurement": "pose" if use_orientation else "position",
                          "median_before_mm": round(before[len(before) // 2], 3),
                          "median_after_mm": round(after[len(after) // 2], 3),
                          "max_after_mm": round(after[-1], 3),
                          "median_rot_after_deg": round(turn[len(turn) // 2], 4),
-                         "worst_residual_deg": round(float(np.degrees(np.abs(off - off_hat).max())), 4)})
+                         "max_rot_after_deg": round(turn[-1], 4),
+                         "worst_residual_deg": round(float(np.degrees(np.abs(off - off_hat).max())), 4),
+                         "worst_residual_mm": round(1000.0 * float(np.abs(off - off_hat).max() * rb.L6), 4)})
+    return rows
+
+
+def calibrate_compare(angles_deg=(0.1,), pose_counts=(3, 6, 12), n=200, seed=5):
+    """The same measured poses fitted twice: once as points, once as full 6-D poses."""
+    point = calibrate_offsets(angles_deg=angles_deg, pose_counts=pose_counts, n=n, seed=seed)
+    pose = calibrate_offsets(angles_deg=angles_deg, pose_counts=pose_counts, n=n, seed=seed,
+                             use_orientation=True)
+    rows = []
+    for p, f in zip(point, pose):
+        rows.append({"offset_deg": p["offset_deg"], "poses": p["poses"],
+                     "median_after_mm_point": p["median_after_mm"],
+                     "rot_after_deg_point": p["median_rot_after_deg"],
+                     "median_after_mm_pose": f["median_after_mm"],
+                     "rot_after_deg_pose": f["median_rot_after_deg"],
+                     "worst_offset_deg_point": p["worst_residual_deg"],
+                     "worst_offset_deg_pose": f["worst_residual_deg"]})
     return rows
 
 

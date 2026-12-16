@@ -799,6 +799,35 @@ def test_position_only_calibration_leaves_the_wrist_roll_turned():
     assert abs(row["median_rot_after_deg"] - 0.2) < 0.002, row
 
 
+def test_a_point_calibration_cannot_see_the_wrist_roll_and_a_pose_calibration_can():
+    """The wrist-roll zero never moves the tool origin, so only the orientation rows can find it."""
+    from armlab import bench
+    row = bench.calibrate_compare(angles_deg=(0.1,), pose_counts=(3,), n=60)[0]
+    assert row["rot_after_deg_point"] > 0.09, row
+    assert row["worst_offset_deg_point"] > 0.09, row
+    assert row["rot_after_deg_pose"] < 0.01, row
+    assert row["worst_offset_deg_pose"] < 0.01, row
+
+
+def test_the_orientation_rows_do_not_cost_the_position_fit():
+    """Extra equations, not a trade: the position error is the same either way."""
+    from armlab import bench
+    row = bench.calibrate_compare(angles_deg=(0.1,), pose_counts=(3,), n=60)[0]
+    assert row["median_after_mm_point"] < 0.01, row
+    assert abs(row["median_after_mm_pose"] - row["median_after_mm_point"]) < 0.005, row
+
+
+def test_the_readme_pose_calibration_block_is_the_commands_own_output():
+    """The block in the README is the command's output; a hand copy drifts."""
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-m", "armlab", "calibrate", "--deg", "0.1",
+                          "--poses", "3", "6", "12", "--pose"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout
+    text = open(os.path.join(root, "README.md")).read()
+    assert "```\n" + out.rstrip("\n") + "\n```" in text
+
+
 def test_the_readme_code_fences_are_balanced():
     """An unclosed fence swallows the rest of the page, which happened once while editing a table."""
     from pathlib import Path

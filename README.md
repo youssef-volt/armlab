@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-84%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-87%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -581,6 +581,56 @@ the wrist-roll zero turns the tool about its own axis and never moves the origin
 spot the per-joint table above shows from the other side. A real calibration measures a 6-D pose, not
 a point.
 
+### What measuring the orientation buys
+
+A point is not what a tracker hands back. `calibrate --pose` fits the same measured configurations
+twice, once through the tool origin and once through the origin and the tool orientation, so the
+difference is the price of throwing half of each measurement away.
+
+```bash
+python3 -m armlab calibrate --deg 0.1 --poses 3 6 12 --pose
+```
+
+```
+The same measured poses fitted twice on 200 random in-limit configurations: once with the
+tool origin only, once with the origin and the tool orientation.
+
+What the tool does after the correction, over the test poses:
+
+| offset | poses | position after | rotation after, point | rotation after, pose |
+| --- | --- | --- | --- | --- |
+| 0.10 deg | 3 | 0.002 mm | 0.0999 deg | 0.0004 deg |
+| 0.10 deg | 6 | 0.001 mm | 0.1000 deg | 0.0003 deg |
+| 0.10 deg | 12 | 0.000 mm | 0.1000 deg | 0.0001 deg |
+
+And what the fit itself got wrong, against the offset that was actually applied:
+
+| offset | poses | worst offset left, point | worst offset left, pose |
+| --- | --- | --- | --- |
+| 0.10 deg | 3 | 0.1000 deg | 0.0004 deg |
+| 0.10 deg | 6 | 0.1000 deg | 0.0002 deg |
+| 0.10 deg | 12 | 0.1000 deg | 0.0001 deg |
+
+The position column barely moves - it is already at a micron from three points - and the
+rotation column collapses: the wrist-roll zero is invisible to a point and obvious to a
+pose. The second table says the same thing from the other side, as the fit's own error
+against the offset that was actually applied: a position-only calibration leaves a tenth of
+a degree of offset in the model however many points it is given, and three 6-D poses leave
+four thousandths of one.
+```
+
+The position column barely moves - a micron from three points either way - and the rotation column
+collapses from a tenth of a degree to four thousandths of one. The second table is the same statement
+as the fit's own error: a position-only calibration leaves the wrist-roll offset in the model however
+many points it is given, because those points do not contain it. Three 6-D poses do, and the offset
+comes back to 0.0004 deg. That is the whole argument for measuring a pose rather than a point, and it
+costs nothing on the position side: the orientation rows are extra equations, not a trade.
+
+The weighting is a choice: rotation enters the fit multiplied by 0.25 m so that a radian and a metre
+are comparable in one least-squares problem. The weight sets the conditioning, not the answer, because
+the residual is consistent - the fit has more equations than unknowns and the correction it finds is
+the one that makes them agree.
+
 ## Following a path
 
 
@@ -927,7 +977,11 @@ forward kinematics says.
 - **Joint zero offsets are a bias, not noise.** `armlab offsets` prices them (1.24 mm median at
   0.1 degrees on every joint). `--joint` reports orientation as well as position, and `armlab
   calibrate` prices what measuring the tool at a few poses buys back: 1.24 mm to 2 um from three
-  poses, with the wrist-roll component left in because position cannot see it.
+  poses, with the wrist-roll component left in because position cannot see it. `calibrate --pose`
+  prices the same measurement taken as a 6-D pose instead of a point: the wrist-roll offset comes back
+  to 0.0004 deg from three poses. The fit is linearised about the measured configurations and every
+  offset has the same magnitude on all six joints, so both tables are the best case for a
+  calibration, not a worst one.
 - **Joint resolution is not modelled anywhere else.** The solver, the path check and the demo all
   assume each joint lands exactly on the value commanded. `armlab encoder` prices what the encoder
   count size costs instead: 0.22 mm median, 0.68 mm worst at 4096 counts per revolution, and
@@ -1014,7 +1068,7 @@ python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
-python3 tests/test_armlab.py     # 84 tests, no pytest needed
+python3 tests/test_armlab.py     # 87 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
