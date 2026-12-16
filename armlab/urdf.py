@@ -66,8 +66,15 @@ def inertia_diagonal(mass, length, radius, axis):
     return (axial, across, across) if axis == "x" else (across, across, axial)
 
 
-def to_urdf(name="armlab"):
-    """The whole arm as a URDF string."""
+def to_urdf(name="armlab", friction=None):
+    """The whole arm as a URDF string.
+
+    ``friction`` is the same dict ``timing --torque --friction`` takes: a Coulomb coefficient and a
+    viscous one, each as a fraction of the joint's own torque limit. URDF carries those two as a
+    joint's <dynamics friction= damping=>, in N*m and N*m*s/rad, so the file can describe the arm
+    this package models rather than a frictionless one. Off by default, which leaves the file
+    exactly as it was.
+    """
     bodies = {link: (dynamics.MASSES[idx], com,
                      inertia_diagonal(dynamics.MASSES[idx], length, radius, axis))
               for link, idx, com, length, radius, axis in BODIES}
@@ -101,6 +108,12 @@ def to_urdf(name="armlab"):
         # loader reads a zero effort as a joint that cannot be driven at all
         lines.append('    <limit lower="%.12g" upper="%.12g" effort="%.12g" velocity="%.12g"/>'
                      % (lim[0], lim[1], effort, vmax))
+        if friction is not None:
+            # the two numbers URDF has a place for, in its own units: N*m of Coulomb friction and
+            # N*m per rad/s of damping, both taken from the fraction of this joint's own limit
+            lines.append('    <dynamics damping="%.12g" friction="%.12g"/>'
+                         % (friction.get("viscous_frac_per_rad_s", 0.0) * effort,
+                            friction.get("coulomb_frac", 0.0) * effort))
         lines.append('  </joint>')
     lines.append('  <joint name="%s" type="fixed">' % TOOL[0])
     lines.append('    <parent link="%s"/>' % TOOL[1])

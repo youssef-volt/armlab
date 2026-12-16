@@ -972,6 +972,24 @@ def test_the_urdf_is_the_same_robot_as_the_model():
 
 
 
+def test_the_urdf_carries_the_friction_the_model_now_has():
+    """The file said frictionless; URDF has a place for both terms and the model has values."""
+    import re
+    from armlab import dynamics, timing, urdf as urdf_mod
+    from armlab import robot as rb
+    plain = urdf_mod.to_urdf()
+    assert "<dynamics" not in plain
+    text = urdf_mod.to_urdf(friction={"coulomb_frac": 0.02, "viscous_frac_per_rad_s": 0.01})
+    rows = re.findall(r'<dynamics damping="([-0-9.e]+)" friction="([-0-9.e]+)"/>', text)
+    assert len(rows) == 6, rows
+    for (damping, friction), effort in zip(rows, dynamics.TORQUE_LIMITS):
+        assert abs(float(damping) - 0.01 * effort) < 1e-12, (damping, effort)
+        assert abs(float(friction) - 0.02 * effort) < 1e-12, (friction, effort)
+    # the geometry is untouched by it: the chain still lands where forward kinematics says
+    q = np.array([0.3, -0.4, 0.7, 1.1, -0.5, 0.2])
+    assert np.abs(urdf_mod.chain(text, q) - rb.forward(q)).max() < 1e-12
+
+
 def test_every_image_here_has_a_command_that_writes_it():
     """A figure nobody can rebuild is a picture, not a result.
 

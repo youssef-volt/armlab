@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-79%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-80%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -760,6 +760,13 @@ axis what a cylinder of the same mass and the collision radius would have. Both 
 are the model's, exactly. Meshes and collision geometry are still absent: there is nothing measured
 to put in them.
 
+The file can also carry the friction this package now models. URDF has a place for exactly two of
+those numbers on a joint, `<dynamics damping= friction=>` in N*m per rad/s and N*m, and
+`urdf --friction 0.02 --friction-viscous 0.01` writes them from the same fractions the torque check
+uses, so the file and the analysis describe the same arm. It is off by default, and a test holds
+each joint's two numbers to its own effort limit and re-checks that the chain still lands where
+forward kinematics says.
+
 ## Limits
 
 - **Geometry, not hardware.** Link lengths are round numbers in the range of a small industrial arm.
@@ -880,7 +887,8 @@ python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down -
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
-python3 tests/test_armlab.py     # 79 tests, no pytest needed
+python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
+python3 tests/test_armlab.py     # 80 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

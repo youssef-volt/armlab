@@ -414,7 +414,11 @@ def cmd_reach(args):
 
 def cmd_urdf(args):
     """Print the arm as a URDF, or write it to a file."""
-    text = urdf_mod.to_urdf()
+    friction = None
+    if args.friction > 0.0 or args.friction_viscous > 0.0:
+        friction = {"coulomb_frac": args.friction,
+                    "viscous_frac_per_rad_s": args.friction_viscous}
+    text = urdf_mod.to_urdf(friction=friction)
     if args.out:
         with open(args.out, "w") as fh:
             fh.write(text)
@@ -536,6 +540,12 @@ def main(argv=None):
     u.add_argument("--out", help="write to this path instead of stdout")
     u.add_argument("--check-q", type=float, nargs=6,
                    help="with --out, also print how far the URDF chain is from forward kinematics")
+    u.add_argument("--friction", type=float, default=0.0,
+                   help="write each joint's Coulomb friction into the file, as a fraction of its "
+                        "torque limit (assumed); URDF takes it as <dynamics friction=>")
+    u.add_argument("--friction-viscous", type=float, default=0.0,
+                   help="write each joint's viscous friction as a fraction of its limit per rad/s "
+                        "(assumed); URDF takes it as <dynamics damping=>")
     u.set_defaults(func=cmd_urdf)
 
     b = sub.add_parser("bench", help="re-run the measurements and write results/")
