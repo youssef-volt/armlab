@@ -52,8 +52,11 @@ under the arm are that check, not a claim.</p>
   <div class="card"><div class="k">poses solved in the benchmark</div><div class="v">__N__</div></div>
   <div class="card"><div class="k">median position error</div><div class="v">__POS__</div></div>
   <div class="card"><div class="k">worst orientation error</div><div class="v">__ROT__</div></div>
-  <div class="card"><div class="k">closed form per solve</div><div class="v">__MS__</div></div>
+  <div class="card"><div class="k">closed form per solve (this machine)</div><div class="v">__MS__</div></div>
 </div>
+<p class="note">The first three are exact and reproducible to the last digit. The timing is
+wall-clock from whichever machine ran the benchmark, so it moves between runs and between
+machines: it is the one number on this page that is not a property of the arm.</p>
 
 <h2>Drag the target</h2>
 <div class="panel">

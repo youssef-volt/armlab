@@ -972,6 +972,17 @@ def test_the_urdf_is_the_same_robot_as_the_model():
 
 
 
+def test_the_page_labels_the_one_number_that_is_not_a_property_of_the_arm():
+    """The timing card is wall-clock; unlabelled it makes the page churn when bench is re-run."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    page = open(os.path.join(root, "demo", "index.html"), encoding="utf-8").read()
+    assert "closed form per solve (this machine)" in page.lower(), "the timing card lost its label"
+    assert "wall-clock from whichever machine" in page, "the note under the cards is gone"
+    # and the template the builder uses must be the one that carries it, not just the built page
+    src = open(os.path.join(root, "tools", "build_demo.py"), encoding="utf-8").read()
+    assert "closed form per solve (this machine)" in src
+
+
 def test_the_urdf_carries_the_friction_the_model_now_has():
     """The file said frictionless; URDF has a place for both terms and the model has values."""
     import re

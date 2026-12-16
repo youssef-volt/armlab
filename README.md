@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-80%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-81%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -73,6 +73,11 @@ forward-kinematics check of that solution, computed in the browser.
 The picture below is a capture of that page, and `tools/make_screenshot.py` is what takes it: run it
 after any change to the page, or the README shows a page that no longer exists. A test holds every
 image here to a command in the reproduce block, so a figure with nothing behind it fails.
+
+One card on that page is not a property of the arm: the per-solve time is wall-clock from
+whichever machine ran the benchmark. Re-running `bench` and then rebuilding the page therefore
+changes that number and nothing else, which is exactly the kind of change a reader should not have
+to investigate, so the card says so and a test keeps the label there.
 
 <p align="center">
   <a href="demo/index.html"><img src="results/demo_screenshot.png" alt="armlab demo page: target sliders, the arm drawn in axonometric view, joint angles and the measured error" width="760"></a>
@@ -888,7 +893,7 @@ python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
-python3 tests/test_armlab.py     # 80 tests, no pytest needed
+python3 tests/test_armlab.py     # 81 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
