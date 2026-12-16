@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-74%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-75%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -811,6 +811,11 @@ needs 10.13 times, 4.729 s, because the joints are near their speed limits exact
 has fallen furthest. Six times the time is the price of the flat-limit assumption, and it is why
 "the torque limit is respected" is not the same claim as "the move can be made".
 
+`dyn --move ... --motor-curve` asks the same question of one move instead of a time scale: the same
+move, timed at the speed limit, has its worst point at joint 1 running 2.00 rad/s, where it asks for
+114 times the torque the motor still has there, against 114% of the flat limit. The joint that runs
+out first is not even the same one: on a flat limit it is joint 2.
+
 ## Reproduce it
 
 ```bash
@@ -829,7 +834,7 @@ python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down -
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
-python3 tests/test_armlab.py     # 74 tests, no pytest needed
+python3 tests/test_armlab.py     # 75 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

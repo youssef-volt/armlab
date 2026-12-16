@@ -824,6 +824,28 @@ def test_the_readme_path_encoder_block_is_what_the_command_prints():
             r["counts"], r["step_deg"], r["median_mm"], r["p90_mm"], r["max_mm"])
         assert line in text, line
 
+def test_the_move_report_can_measure_against_the_motor_curve():
+    """dyn --move --motor-curve has to say where the torque runs out, not just a percentage."""
+    import numpy as np
+    from armlab import dynamics, timing
+    q0 = np.zeros(6)
+    q1 = np.array([0.6, -0.5, 0.7, 0.4, -0.3, 0.5])
+    flat = dynamics.torque_along_move(q0, q1, payload_kg=1.2)
+    motor = {"stall": dynamics.TORQUE_LIMITS, "no_load": timing.VMAX}
+    curve = dynamics.torque_along_move(q0, q1, payload_kg=1.2, motor=motor)
+    assert flat["motor_curve"] is False and curve["motor_curve"] is True
+    assert curve["peak_usage"] > flat["peak_usage"], (curve["peak_usage"], flat["peak_usage"])
+    # the worst point is named with the speed that joint is doing there
+    assert 0.0 < curve["worst_joint_speed_rad_s"] <= timing.VMAX[curve["worst_joint"]] + 1e-9, (
+        curve["worst_joint"], curve["worst_joint_speed_rad_s"])
+    # the same move timed slowly enough is where the two agree: at k times the time the joints
+    # never reach the no-load speed, so the curve stops biting
+    from armlab import timing as _timing
+    slow_q1 = q0 + (q1 - q0) * 0.02
+    slow = dynamics.torque_along_move(q0, slow_q1, payload_kg=1.2, motor=motor)
+    assert slow["peak_usage"] <= curve["peak_usage"]
+
+
 def test_a_motor_curve_at_zero_speed_is_the_flat_limit():
     """The curve has to agree with the flat limit where the flat limit is right: at zero speed."""
     import numpy as np

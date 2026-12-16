@@ -345,11 +345,13 @@ def time_scale_for_torque(q0, q1, payload_kg=0.0, limits=None, samples=101,
     return out
 
 
-def torque_along_move(q0, q1, samples=101, payload_kg=0.0, limits=None):
+def torque_along_move(q0, q1, samples=101, payload_kg=0.0, limits=None, motor=None):
     """Peak torque on every joint along a rest-to-rest move, against the joint limits.
 
     The trajectory is the trapezoidal one from `timing.move`, differentiated numerically for
-    the velocity and acceleration the inverse dynamics needs.
+    the velocity and acceleration the inverse dynamics needs. With ``motor`` the usage is against
+    the torque still available at each sample's joint speed rather than against a flat limit, so a
+    move that is fine statically can still fail at the speed it is timed for.
     """
     from . import timing
     limits = TORQUE_LIMITS if limits is None else np.asarray(limits, dtype=float)
@@ -366,11 +368,19 @@ def torque_along_move(q0, q1, samples=101, payload_kg=0.0, limits=None):
     for i in range(len(ts)):
         tau = inverse_dynamics(qs[i], qd[i], qdd[i], payload_kg=payload_kg)
         taus.append(tau.tolist())
-        usage.append((np.abs(tau) / limits).tolist())
+        avail = limits if motor is None else motor_torque_available(qd[i], motor)
+        usage.append((np.abs(tau) / avail).tolist())
     peak = np.max(np.abs(np.asarray(taus)), axis=0)
     use = np.max(np.asarray(usage), axis=0)
+    # where the worst point is, and how fast that joint is going there: with a motor curve the
+    # answer is not a percentage of a constant, it is a speed the motor cannot hold torque at
+    _u = np.asarray(usage)
+    _wi = int(np.unravel_index(np.argmax(_u), _u.shape)[0])
+    worst_speed = float(abs(qd[_wi][int(np.argmax(_u[_wi]))]))
     return {"duration_s": float(mv["duration_s"]), "peak_torque": peak.tolist(),
-            "limits": limits.tolist(), "peak_usage": float(np.max(use)),
+            "limits": limits.tolist(), "motor_curve": motor is not None,
+            "peak_usage": float(np.max(use)),
             "worst_joint": int(np.argmax(use)), "can_move": bool(np.all(use <= 1.0)),
+            "worst_joint_speed_rad_s": worst_speed,
             "samples": [{"t": float(ts[i]), "torque": taus[i], "usage": usage[i]}
                         for i in range(len(ts))]}

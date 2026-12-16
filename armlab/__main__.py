@@ -106,7 +106,11 @@ def cmd_dyn(args):
     if args.move:
         q0 = np.array(args.move[:6], dtype=float)
         q1 = np.array(args.move[6:], dtype=float)
-        r = dynamics.torque_along_move(q0, q1, samples=args.samples, payload_kg=args.payload)
+        motor = None
+        if args.motor_curve:
+            motor = {"stall": dynamics.TORQUE_LIMITS, "no_load": timing.VMAX}
+        r = dynamics.torque_along_move(q0, q1, samples=args.samples, payload_kg=args.payload,
+                                       motor=motor)
         if args.json:
             print(json.dumps(r, indent=1))
             return r
@@ -121,8 +125,17 @@ def cmd_dyn(args):
         print("")
         print("Worst joint %d at %.0f%% of its limit. The move fits the torque limits: %s."
               % (r["worst_joint"] + 1, 100 * r["peak_usage"], "yes" if r["can_move"] else "no"))
+        if motor is not None:
+            flat = dynamics.torque_along_move(q0, q1, samples=args.samples, payload_kg=args.payload)
+            print("With the torque falling as the joint speeds up, the worst point is joint %d at "
+                  "%.2f rad/s: the move asks for %.0fx the torque the motor has there, against "
+                  "%.0f%% of a flat limit."
+                  % (r["worst_joint"] + 1, r["worst_joint_speed_rad_s"], r["peak_usage"],
+                     100 * flat["peak_usage"]))
         print("Masses, inertias and torque limits are assumed, not measured. No friction, no "
-              "motor dynamics, no controller.")
+              "gearbox, no controller%s."
+              % ("" if motor is None else
+                 "; the motor curve is assumed too: stall = the limit, no-load = the speed limit"))
         return r
     q = np.array(args.q or [0.0] * 6, dtype=float)
     qd = np.array(args.qd or [0.0] * 6, dtype=float)
@@ -435,6 +448,9 @@ def main(argv=None):
                    help="twelve numbers: start pose then end pose, checked along the move")
     d.add_argument("--samples", type=int, default=101)
     d.add_argument("--payload", type=float, default=0.0)
+    d.add_argument("--motor-curve", action="store_true",
+                   help="with --move, measure the torque against what a motor can deliver at that "
+                        "joint speed (stall = the limit, no-load = the speed limit)")
     d.add_argument("--json", action="store_true")
     d.set_defaults(func=cmd_dyn)
     pa = sub.add_parser("path", help="follow a Cartesian line or circle through the solver")
