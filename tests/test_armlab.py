@@ -983,6 +983,19 @@ def test_the_page_labels_the_one_number_that_is_not_a_property_of_the_arm():
     assert "closed form per solve (this machine)" in src
 
 
+def test_a_table_removes_poses_the_floor_alone_calls_clear():
+    """The single floor plane is generous; a slab the arm is bolted through is not."""
+    from armlab import collision
+    none = collision.sweep(n=800, seed=0)
+    table = collision.sweep(n=800, seed=0, table=(0.45, -0.05))
+    assert abs(none["rate"] - 0.755) < 0.01, none["rate"]
+    assert abs(table["rate"] - 0.481) < 0.01, table["rate"]
+    assert table["rate"] < none["rate"] - 0.2
+    assert none["table"] is None and table["table"]["half_xy_m"] == 0.45
+    q = np.zeros(6)
+    assert collision.table_clearance(q, (0.45, -0.05)) > 0.0
+
+
 def test_the_urdf_carries_the_friction_the_model_now_has():
     """The file said frictionless; URDF has a place for both terms and the model has values."""
     import re

@@ -279,9 +279,10 @@ def cmd_sweep(args):
 
 def cmd_collide(args):
     """Clearances for one pose, or how much of the reachable set survives collision checking."""
+    table = (args.table_half, args.table_top) if args.table_half else None
     if args.sweep:
         r = collision.sweep(n=args.poses, radii=collision.RADII * args.radius_scale,
-                            margin=args.margin)
+                            margin=args.margin, table=table)
         if args.json:
             print(json.dumps(r, indent=1))
             return r
@@ -294,6 +295,13 @@ def cmd_collide(args):
         print("")
         print("Capsule radii scaled by %.2f. Random poses inside the joint limits, not the reachable"
               " slice, so this is an upper bound on what survives." % args.radius_scale)
+        if table is not None:
+            print("The table is a slab of half extent %.2f m whose top is at %.2f m, so the arm is "
+                  "bolted through it; the clearance to it is sampled along each capsule, which makes "
+                  "it an upper bound too." % (table[0], table[1]))
+        else:
+            print("No table: the world is the floor at %.2f m and the arm itself, nothing else."
+                  % collision.FLOOR_Z)
         return r
     q = np.array(args.q or [0.0] * 6, dtype=float)
     if args.json:
@@ -534,6 +542,10 @@ def main(argv=None):
     co.add_argument("--poses", type=int, default=2000)
     co.add_argument("--margin", type=float, default=0.05)
     co.add_argument("--radius-scale", type=float, default=1.0)
+    co.add_argument("--table-half", type=float, default=0.0,
+                    help="half extent of a table slab centred on the base, m; 0 means no table")
+    co.add_argument("--table-top", type=float, default=-0.05,
+                    help="height of the table's top surface, m, below the base joint")
     co.add_argument("--json", action="store_true")
     co.set_defaults(func=cmd_collide)
     u = sub.add_parser("urdf", help="the arm as a URDF, for another tool to load")

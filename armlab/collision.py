@@ -68,7 +68,34 @@ def segment_distance(p1, q1, p2, q2) -> float:
     return float(np.linalg.norm(closest_1 - closest_2))
 
 
-def clearances(q, radii=None) -> dict[str, float]:
+#: a table the arm is mounted on, as (half extent in x and y, top height). None means no table,
+#: which is what every number committed before this used.
+def table_clearance(q, table, radii=None, samples: int = 41) -> float:
+    """Closest approach from any capsule to an axis-aligned table slab, in metres.
+
+    The slab is centred on the base axis, ``table = (half_xy, top_z)``, and sits below the top
+    surface: the arm is bolted through it. The distance is sampled along each capsule axis rather
+    than solved in closed form, so it is an upper bound on the true clearance - a sampled point can
+    only make the gap look larger - and the sample count is stated in the result.
+    """
+    half_xy, top_z = table
+    radii = RADII if radii is None else np.asarray(radii, dtype=float)
+    segs = segments(q)
+    best = math.inf
+    for i, (a, b) in enumerate(segs[1:], start=1):
+        for k in range(samples):
+            t = k / (samples - 1.0)
+            pt = a + (b - a) * t
+            # distance from a point to the box [-half, half] x [-half, half] x (-inf, top]
+            dx = max(abs(pt[0]) - half_xy, 0.0)
+            dy = max(abs(pt[1]) - half_xy, 0.0)
+            dz = max(pt[2] - top_z, 0.0)
+            d = math.sqrt(dx * dx + dy * dy + dz * dz) - radii[i]
+            best = min(best, d)
+    return float(best)
+
+
+def clearances(q, radii=None, table=None) -> dict[str, float]:
     """Clearance for every pair of links and for the floor, in metres.
 
     Positive means the surfaces are apart, negative means they overlap by that much. The value for
@@ -85,22 +112,25 @@ def clearances(q, radii=None) -> dict[str, float]:
     # the base column is bolted to the pedestal, so it is not a floor collision case
     for i, (a, b) in enumerate(segs[1:], start=1):
         out["link%d-floor" % (i + 1)] = float(min(a[2], b[2]) - radii[i] - FLOOR_Z)
+    if table is not None:
+        out["table"] = table_clearance(q, table, radii)
     return out
 
 
-def worst(q, radii=None) -> tuple[str, float]:
+def worst(q, radii=None, table=None) -> tuple[str, float]:
     """The tightest clearance and which pair owns it."""
-    c = clearances(q, radii)
+    c = clearances(q, radii, table)
     name = min(c, key=lambda k: c[k])
     return name, c[name]
 
 
-def free(q, radii=None, margin: float = 0.0) -> bool:
+def free(q, radii=None, margin: float = 0.0, table=None) -> bool:
     """True when every pair clears by ``margin``."""
-    return worst(q, radii)[1] > margin
+    return worst(q, radii, table)[1] > margin
 
 
-def sweep(n: int = 2000, seed: int = 0, radii=None, margin: float = 0.05) -> dict:
+def sweep(n: int = 2000, seed: int = 0, radii=None, margin: float = 0.05,
+          table=None) -> dict:
     """How much of the reachable set is also collision-free, over random poses inside the limits."""
     rng = np.random.default_rng(seed)
     radii = RADII if radii is None else np.asarray(radii, dtype=float)
@@ -109,13 +139,14 @@ def sweep(n: int = 2000, seed: int = 0, radii=None, margin: float = 0.05) -> dic
     worst_pair = None
     for _ in range(n):
         q = rb.random_config(rng, margin=0.05)
-        name, gap = worst(q, radii)
+        name, gap = worst(q, radii, table)
         if gap > margin:
             ok += 1
         if gap < tightest:
             tightest, worst_pair = gap, name
     return {"poses": n, "free": ok, "rate": ok / n, "margin_m": margin,
-            "tightest_m": tightest, "tightest_pair": worst_pair}
+            "tightest_m": tightest, "tightest_pair": worst_pair,
+            "table": None if table is None else {"half_xy_m": table[0], "top_z_m": table[1]}}
 
 
 def to_markdown(q, radii=None) -> str:

@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-81%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-82%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -271,6 +271,7 @@ skipped, because they touch at that joint by construction.
 
 ```bash
 python3 -m armlab collide --sweep --poses 2000
+python3 -m armlab collide --sweep --poses 800 --table-half 0.45 --table-top -0.05   # with a table
 ```
 
 ```
@@ -331,6 +332,45 @@ coarse answer does not just blur the number, it understates how much of the move
 
 The cost is nothing where the path is clear: the pick-and-place line above keeps its 11 samples,
 because every interval there is already shorter than the clearance at its ends.
+
+### And then the table it is bolted to
+
+The floor test above is a single plane, which is generous: an arm is mounted on something, and that
+something is a slab the links sweep through on the way to a low pose. `--table-half` and
+`--table-top` put that slab in the world as an axis-aligned box centred on the base axis, and the
+clearance is the distance from each capsule to the box, sampled along the capsule axis.
+
+```bash
+python3 -m armlab collide --sweep --poses 800 --table-half 0.45 --table-top -0.05
+```
+
+```
+| what | value |
+| --- | --- |
+| poses checked | 800 |
+| collision free | 385 (48.1%) |
+| margin required | 50 mm |
+| tightest pose | -190.0 mm on link4-floor |
+```
+
+The same 800 random poses, with and without a table:
+
+| table half extent | top surface | collision free |
+| --- | --- | --- |
+| none | - | 75.5% |
+| 0.30 m | -0.10 m | 52.9% |
+| 0.45 m | -0.05 m | 48.1% |
+| 0.60 m | 0.00 m | 45.4% |
+
+A table the arm can actually be bolted to removes between a quarter and a third of the poses the
+floor-only model calls clear, and the wider the slab the more it removes. That is the size of the
+assumption the single floor plane was making: the numbers above it are not wrong, they are answers
+about an arm in an empty room.
+
+Two bounds to keep with it. The clearance to the box is sampled along each capsule rather than solved
+in closed form, so it can only look larger than it is - the same direction of error as the path
+sampling. And a table is not a fixture: no cable, no vise, no work piece, and the table itself has no
+thickness below its top surface, so the model cannot catch a link passing underneath the edge.
 
 ## What it can hold
 
@@ -790,7 +830,10 @@ forward kinematics says.
 - **The inertias are as assumed as the masses.** Each link is a slender rod of its own length about
   its centre of mass, and the two wrist bodies are lumps. Nothing was measured.
 - **Collision is capsules and one plane.** Link radii are assumed, the world is a single floor at
-  the pedestal height, and nothing else is in it: no table, no fixtures, no cable. The reach map
+  the pedestal height, plus a table slab if you ask for one (`--table-half`, `--table-top`), and
+  nothing else: no fixtures, no cable, and the slab has no thickness below its top surface. A table
+  costs a quarter to a third of the poses the floor-only model calls clear (75.5% to 48.1% at a
+  0.45 m half extent), so the single-plane numbers are answers about an arm in an empty room. The reach map
   shades the cells the capsules cannot occupy, so the 9.3% is only as good as those radii, and
   halving them moves the number (the sweep in `armlab collide --sweep` reports both). The path check
   uses the same capsules at every waypoint, so it inherits the same assumption. It samples the path,
@@ -893,7 +936,7 @@ python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
-python3 tests/test_armlab.py     # 81 tests, no pytest needed
+python3 tests/test_armlab.py     # 82 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
