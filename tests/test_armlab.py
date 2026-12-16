@@ -824,6 +824,39 @@ def test_the_readme_path_encoder_block_is_what_the_command_prints():
             r["counts"], r["step_deg"], r["median_mm"], r["p90_mm"], r["max_mm"])
         assert line in text, line
 
+def test_a_motor_curve_at_zero_speed_is_the_flat_limit():
+    """The curve has to agree with the flat limit where the flat limit is right: at zero speed."""
+    import numpy as np
+    from armlab import dynamics, timing
+    motor = {"stall": dynamics.TORQUE_LIMITS, "no_load": timing.VMAX}
+    avail = dynamics.motor_torque_available(np.zeros(6), motor)
+    assert np.allclose(avail, dynamics.TORQUE_LIMITS), avail
+    half = dynamics.motor_torque_available(timing.VMAX / 2.0, motor)
+    assert np.allclose(half, dynamics.TORQUE_LIMITS / 2.0), half
+    # and it never goes negative, however fast the joint is asked to turn
+    fast = dynamics.motor_torque_available(timing.VMAX * 3.0, motor)
+    assert np.all(fast > 0.0) and np.all(fast < 0.01 * dynamics.TORQUE_LIMITS), fast
+
+
+def test_a_falling_torque_curve_costs_a_move_real_time():
+    """A real motor cannot hold the flat limit at speed, so the same move takes longer."""
+    import numpy as np
+    from armlab import dynamics, timing
+    q0 = np.zeros(6)
+    q1 = np.array([0.6, -0.5, 0.7, 0.4, -0.3, 0.5])
+    flat = dynamics.time_scale_for_torque(q0, q1, payload_kg=1.2)
+    motor = {"stall": dynamics.TORQUE_LIMITS, "no_load": timing.VMAX}
+    curve = dynamics.time_scale_for_torque(q0, q1, payload_kg=1.2, motor=motor)
+    assert flat["fits"] and curve["fits"]
+    assert curve["scale"] > 3.0 * flat["scale"], (curve["scale"], flat["scale"])
+    assert abs(flat["scale"] - 1.66) < 0.02 and abs(curve["scale"] - 10.13) < 0.05, (
+        flat["scale"], curve["scale"])
+    # with no payload the curve still costs time, because the arm's own inertia is the load
+    curve0 = dynamics.time_scale_for_torque(q0, q1, payload_kg=0.0, motor=motor)
+    flat0 = dynamics.time_scale_for_torque(q0, q1, payload_kg=0.0)
+    assert curve0["scale"] > flat0["scale"]
+
+
 def test_the_urdf_is_the_same_robot_as_the_model():
     """The export has to describe this arm, not a plausible one: compose the file and compare."""
     import xml.etree.ElementTree as ET

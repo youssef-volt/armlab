@@ -73,20 +73,31 @@ def cmd_timing(args):
           % r["within_limits"])
     if args.torque:
         from . import dynamics
-        ts = dynamics.time_scale_for_torque(q0, q1, payload_kg=args.payload)
+        motor = None
+        if args.motor_curve:
+            motor = {"stall": dynamics.TORQUE_LIMITS,
+                     "no_load": np.array(args.vmax, dtype=float) if args.vmax else timing.VMAX}
+        ts = dynamics.time_scale_for_torque(q0, q1, payload_kg=args.payload, motor=motor)
         print("")
-        print("torque      at this pace the move needs %.0f%% of joint %d's limit%s."
-              % (100.0 * ts["usage_at_speed_limited_time"], ts["worst_joint"],
-                 "" if args.payload else " (no payload)"))
+        if motor is None:
+            print("torque      at this pace the move needs %.0f%% of joint %d's limit%s."
+                  % (100.0 * ts["usage_at_speed_limited_time"], ts["worst_joint"],
+                     "" if args.payload else " (no payload)"))
         if ts["fits"] and ts["scale"] is not None and abs(ts["scale"] - 1.0) < 1e-9:
             print("            it fits: the speed limits decide this move, not the motors.")
         elif ts["scale"] is None:
             print("            slowing down does not fix it: at %g times the time it still needs "
                   "%.0f%% of joint %d's limit, because that torque is gravity holding the pose."
                   % (12.0, 100.0 * ts["usage"], ts["worst_joint"]))
-        else:
+        elif motor is None:
             print("            it fits at %.2f times the time: %.3f s, with joint %d at its "
                   "limit." % (ts["scale"], ts["duration_s"], ts["worst_joint"]))
+        if motor is not None:
+            flat = dynamics.time_scale_for_torque(q0, q1, payload_kg=args.payload)
+            print("            with the torque falling as the joint speeds up (stall = the limit, "
+                  "no-load = the speed limit) the same move needs %.2f times the time: %.3f s, "
+                  "against %.2f times and %.3f s on a flat limit."
+                  % (ts["scale"], ts["duration_s"], flat["scale"], flat["duration_s"]))
     return r
 
 
@@ -402,6 +413,10 @@ def main(argv=None):
     t.add_argument("--torque", action="store_true",
                    help="also check the move against the torque limits, and report the time "
                         "scale at which it would fit them")
+    t.add_argument("--motor-curve", action="store_true",
+                   help="with --torque, let the available torque fall with joint speed (stall "
+                        "torque = the joint limit, no-load speed = the speed limit) instead of "
+                        "assuming a flat limit at every speed")
     t.add_argument("--json", action="store_true")
     t.set_defaults(func=cmd_timing)
 

@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-72%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-74%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -760,10 +760,13 @@ to put in them.
 - **Geometry, not hardware.** Link lengths are round numbers in the range of a small industrial arm.
   Nothing here was measured from a real machine, and the closed form depends on the spherical wrist:
   an arm with an offset wrist (a UR5, say) needs a different derivation.
-- **Dynamics, but no friction and no motors.** The mass matrix, the velocity term and gravity are
+- **Dynamics, but no friction and no gearbox.** The mass matrix, the velocity term and gravity are
   there, so a move's torque can be checked against the limits and `timing --torque` reports the time
-  scale at which a move fits them, but there is no friction, no gearbox, no motor torque-speed curve
-  and no controller. A move that fits the torque limits is not yet a move a real drive can track.
+  scale at which a move fits them. `--motor-curve` makes the available torque fall with joint speed,
+  the way a real motor's does, using stall torque = the joint limit and no-load speed = the speed
+  limit: both are assumptions, and they are the most favourable curve the limits allow, so the time
+  it reports is a floor. There is still no friction, no gearbox, no thermal limit and no controller.
+  A move that fits is not yet a move a real drive can track.
 - **The inertias are as assumed as the masses.** Each link is a slender rod of its own length about
   its centre of mass, and the two wrist bodies are lumps. Nothing was measured.
 - **Collision is capsules and one plane.** Link radii are assumed, the world is a single floor at
@@ -791,6 +794,23 @@ to put in them.
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there.
 
+### What a real motor curve costs the same move
+
+The torque limits above are flat: every joint can deliver its limit at any speed. A motor cannot. Its
+torque falls roughly in a straight line from stall at zero speed to nothing at the no-load speed,
+because the back-EMF takes the voltage the current needs. `--motor-curve` puts that curve in, with
+stall torque equal to the joint limit and no-load speed equal to the speed limit, which is the most
+favourable curve those two numbers allow.
+
+```bash
+python3 -m armlab timing 0 0 0 0 0 0   0.6 -0.5 0.7 0.4 -0.3 0.5 --torque --payload 1.2 --motor-curve
+```
+
+On a flat limit that 1.2 kg move fits at 1.66 times the speed-limited time: 0.772 s. On the curve it
+needs 10.13 times, 4.729 s, because the joints are near their speed limits exactly where the torque
+has fallen furthest. Six times the time is the price of the flat-limit assumption, and it is why
+"the torque limit is respected" is not the same claim as "the move can be made".
+
 ## Reproduce it
 
 ```bash
@@ -809,7 +829,7 @@ python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down -
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
-python3 tests/test_armlab.py     # 72 tests, no pytest needed
+python3 tests/test_armlab.py     # 74 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

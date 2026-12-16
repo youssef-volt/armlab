@@ -257,18 +257,39 @@ def potential_energy(q, masses=None, payload_kg=0.0):
                      for link in _links(q, masses, payload_kg)))
 
 
-def _peak_usage(ts, qs, payload_kg, limits):
-    """Peak torque and per-joint usage of the limits on a sampled trajectory."""
+def motor_torque_available(qd, motor):
+    """Torque a real drive can still deliver at each joint speed.
+
+    A motor's torque falls as it speeds up: the back-EMF eats the voltage that would drive the
+    current, so the curve is close to a straight line from stall torque at zero speed to nothing at
+    the no-load speed. ``motor`` is ``{"stall": per-joint N*m, "no_load": per-joint rad/s}``. A flat
+    torque limit - what the rest of this package uses - is the curve of a motor that does not exist.
+    """
+    stall = np.asarray(motor["stall"], dtype=float)
+    no_load = np.asarray(motor["no_load"], dtype=float)
+    frac = np.abs(np.asarray(qd, dtype=float)) / no_load
+    return np.maximum(stall * (1.0 - frac), 1e-3 * stall)
+
+
+def _peak_usage(ts, qs, payload_kg, limits, motor=None):
+    """Peak torque and per-joint usage of the limits on a sampled trajectory.
+
+    With ``motor`` the usage is against the torque still available at that joint's speed rather
+    than against a flat limit.
+    """
     qd = np.gradient(qs, ts, axis=0)
     qdd = np.gradient(qd, ts, axis=0)
     taus = np.asarray([inverse_dynamics(qs[i], qd[i], qdd[i], payload_kg=payload_kg)
                        for i in range(len(ts))])
-    use = np.abs(taus) / limits
+    if motor is None:
+        use = np.abs(taus) / limits
+    else:
+        use = np.abs(taus) / motor_torque_available(qd, motor)
     return np.max(np.abs(taus), axis=0), use, taus
 
 
 def time_scale_for_torque(q0, q1, payload_kg=0.0, limits=None, samples=101,
-                          k_hi=12.0, iters=12):
+                          k_hi=12.0, iters=12, motor=None):
     """Smallest multiple of the speed-limited time at which the move also fits the torques.
 
     Slowing a move by a factor k divides every joint speed by k and every acceleration by k^2, so
@@ -288,11 +309,12 @@ def time_scale_for_torque(q0, q1, payload_kg=0.0, limits=None, samples=101,
                          samples=samples)
         ts = np.asarray(mv["t"], dtype=float)
         qs = np.asarray(mv["q"], dtype=float)
-        peak, use, _ = _peak_usage(ts, qs, payload_kg, limits)
+        peak, use, _ = _peak_usage(ts, qs, payload_kg, limits, motor=motor)
         return mv, float(np.max(use)), int(np.argmax(np.max(use, axis=0)))
 
     mv1, usage1, worst1 = at(1.0)
     out = {
+        "motor_curve": motor is not None,
         "duration_speed_limited_s": float(base["duration_s"]),
         "payload_kg": float(payload_kg),
         "limits": limits.tolist(),
