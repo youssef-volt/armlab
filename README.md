@@ -817,6 +817,14 @@ python3 tools/build_demo.py      # rebuild the demo page from the engine and res
 
 The benchmark takes about 25 seconds and needs numpy and matplotlib, nothing else. `make_figures.py` now spends about 35 seconds of its run on the stroke sweep, which is the one figure that is a computation rather than a redraw.
 
+Two rows of that list are this machine's and not the code's: `closed form per solve`, `numeric per
+solve` and `Levenberg-Marquardt per solve` in `results/bench.md` are measured timings, so step 1
+rewrites them with your numbers and leaves your tree dirty. That is the whole of it: every other
+field of `bench.json` is deterministic, and step 5 rebuilds all thirteen figures and the animation
+byte for byte, which was checked by running it in a fresh clone. The Limits section already says
+the timing is one machine, one run; the ratio between the two solvers is the part that means
+something.
+
 ## Layout
 
 ```
