@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-78%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-79%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -69,6 +69,10 @@ to noise, and the honest summary is that LM buys nothing here for triple the tim
 target, or tick the sweep box and watch the arm follow the solver around the base. Every joint
 vector on the page is an exact solution for the target, and the error printed under the arm is the
 forward-kinematics check of that solution, computed in the browser.
+
+The picture below is a capture of that page, and `tools/make_screenshot.py` is what takes it: run it
+after any change to the page, or the README shows a page that no longer exists. A test holds every
+image here to a command in the reproduce block, so a figure with nothing behind it fails.
 
 <p align="center">
   <a href="demo/index.html"><img src="results/demo_screenshot.png" alt="armlab demo page: target sliders, the arm drawn in axonometric view, joint angles and the measured error" width="760"></a>
@@ -876,10 +880,11 @@ python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down -
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
-python3 tests/test_armlab.py     # 78 tests, no pytest needed
+python3 tests/test_armlab.py     # 79 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
+python3 tools/make_screenshot.py # re-capture results/demo_screenshot.png (needs headless Chrome)
 ```
 
 The benchmark takes about 25 seconds and needs numpy and matplotlib, nothing else. `make_figures.py` now spends about 35 seconds of its run on the stroke sweep, which is the one figure that is a computation rather than a redraw.

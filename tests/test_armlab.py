@@ -972,6 +972,47 @@ def test_the_urdf_is_the_same_robot_as_the_model():
 
 
 
+def test_every_image_here_has_a_command_that_writes_it():
+    """A figure nobody can rebuild is a picture, not a result.
+
+    Every image in results/ and every image the README displays has to be named by a builder in the
+    reproduce block, or be a hand-drawn SVG that says it is one. drivelab shipped a demo capture a
+    day behind its page for want of exactly this check.
+    """
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    import re
+    text = open(os.path.join(root, "README.md")).read()
+    block = text.split("## Reproduce it", 1)[1].split("```", 2)[1]
+    builders = {
+        "arm_anim.gif": "tools/make_figures.py",
+        "arm_poses.png": "tools/make_figures.py",
+        "dyn_move.png": "tools/make_figures.py",
+        "path_follow.png": "tools/make_figures.py",
+        "path_sweep.png": "tools/make_figures.py",
+        "reachability.png": "tools/make_figures.py",
+        "roundtrip.png": "tools/make_figures.py",
+        "singularity.png": "tools/make_figures.py",
+        "time_scaling.png": "tools/make_figures.py",
+        "demo_screenshot.png": "tools/make_screenshot.py",
+    }
+    shown = sorted(set(re.findall(r'src="((?:results|docs)/[^"]+)"', text)))
+    assert shown, "the README shows no local images"
+    for rel in shown:
+        path = os.path.join(root, rel)
+        assert os.path.exists(path), rel
+        if rel.startswith("docs/"):
+            assert open(path, encoding="utf-8").read(400).lstrip().startswith("<svg"), rel
+            continue
+        name = os.path.basename(rel)
+        assert name in builders, "%s has no builder in this test" % name
+        assert builders[name] in block, "%s is built by %r, which the reproduce block does not run" % (name, builders[name])
+    for name in sorted(os.listdir(os.path.join(root, "results"))):
+        if not name.endswith((".png", ".gif")):
+            continue
+        assert name in builders, "%s is committed with no builder" % name
+        assert builders[name] in block, name
+
+
 def test_the_readme_badge_and_the_test_count_match_the_file():
     """Two hand-maintained counts, one file: the badge said 15 while the file had 70."""
     import re
