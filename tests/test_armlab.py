@@ -857,5 +857,17 @@ def test_the_readme_badge_and_the_test_count_match_the_file():
     assert "%d tests, no pytest needed" % n in text, n
 
 
+def test_the_layout_block_lists_every_module():
+    """A new module that never reaches the layout is a file the README pretends is not there."""
+    import re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    block = text.split("## Layout", 1)[1].split("```", 2)[1]
+    modules = sorted(f for f in os.listdir(os.path.join(root, "armlab"))
+                     if f.endswith(".py") and f != "__init__.py")
+    missing = [m for m in modules if "armlab/" + m not in block]
+    assert not missing, missing
+
+
 if __name__ == "__main__":
     main()
