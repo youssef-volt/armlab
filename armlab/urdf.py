@@ -7,14 +7,16 @@ geometry leaves this repository in a format other software can read, and the poi
 `chain` is that the URDF is checked against `robot.forward` instead of being trusted: if the two
 ever disagree, the exported file is wrong and the test says so.
 
-Nothing here is measured. It is the same assumed geometry the rest of the package uses.
+Nothing here is measured. It is the same assumed geometry, mass-free (no inertials), with the
+package's own joint limits, torque limits and speed limits carried into the file so a loader sees a
+joint it can drive rather than one with a zero effort and a zero velocity.
 """
 import math
 import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from . import robot
+from . import dynamics, robot, timing
 
 #: joint name, parent link, child link, origin xyz, axis
 JOINTS = [
@@ -38,14 +40,18 @@ def to_urdf(name="armlab"):
     for k in range(1, 7):
         lines.append('  <link name="link%d"/>' % k)
     lines.append('  <link name="tool_link"/>')
-    for (jname, parent, child, xyz, axis), lim in zip(JOINTS, robot.LIMITS):
+    for (jname, parent, child, xyz, axis), lim, effort, vmax in zip(JOINTS, robot.LIMITS,
+                                                                   dynamics.TORQUE_LIMITS,
+                                                                   timing.VMAX):
         lines.append('  <joint name="%s" type="revolute">' % jname)
         lines.append('    <parent link="%s"/>' % parent)
         lines.append('    <child link="%s"/>' % child)
         lines.append('    <origin xyz="%.6f %.6f %.6f" rpy="0 0 0"/>' % xyz)
         lines.append('    <axis xyz="%.0f %.0f %.0f"/>' % axis)
-        lines.append('    <limit lower="%.12g" upper="%.12g" effort="0" velocity="0"/>'
-                     % (lim[0], lim[1]))
+        # effort and velocity are the package's own assumed torque and speed limits, not zeros: a
+        # loader reads a zero effort as a joint that cannot be driven at all
+        lines.append('    <limit lower="%.12g" upper="%.12g" effort="%.12g" velocity="%.12g"/>'
+                     % (lim[0], lim[1], effort, vmax))
         lines.append('  </joint>')
     lines.append('  <joint name="%s" type="fixed">' % TOOL[0])
     lines.append('    <parent link="%s"/>' % TOOL[1])

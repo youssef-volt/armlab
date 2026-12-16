@@ -833,12 +833,17 @@ def test_the_urdf_is_the_same_robot_as_the_model():
     root = ET.fromstring(text)
     joints = root.findall("joint")
     assert [j.get("type") for j in joints] == ["revolute"] * 6 + ["fixed"]
-    for j, lim in zip(joints[:6], robot.LIMITS):
+    from armlab import dynamics, timing
+    for j, lim, effort, vmax in zip(joints[:6], robot.LIMITS, dynamics.TORQUE_LIMITS, timing.VMAX):
         axis = [float(v) for v in j.find("axis").get("xyz").split()]
         assert sum(abs(a) for a in axis) == 1.0, axis
         got = j.find("limit")
         assert abs(float(got.get("lower")) - lim[0]) < 1e-9
         assert abs(float(got.get("upper")) - lim[1]) < 1e-9
+        # a zero effort or velocity reads as a joint that cannot be driven: carry the real ones
+        assert abs(float(got.get("effort")) - effort) < 1e-12, got.get("effort")
+        assert abs(float(got.get("velocity")) - vmax) < 1e-12, got.get("velocity")
+        assert float(got.get("effort")) > 0.0 and float(got.get("velocity")) > 0.0
     rng = np.random.default_rng(7)
     for _ in range(6):
         q = rng.uniform(-1.0, 1.0, 6)

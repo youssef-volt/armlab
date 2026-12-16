@@ -737,9 +737,14 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2
 
 `--check-q` prints the worst difference between the file's own chain and the model's forward
 kinematics (0.00e+00 here). The joint limits in the file are the ones in `robot.LIMITS`, written at
-full precision rather than rounded to millimetres of angle. Inertias, meshes and collision geometry
-are not in it: this arm has none of those measured, and a URDF with invented inertias would be a
-worse lie than a URDF with none.
+full precision rather than rounded to millimetres of angle, and each joint carries the torque limit
+from `dynamics.TORQUE_LIMITS` as its effort and the speed limit from `timing.VMAX` as its velocity.
+Those were zeros, which every loader reads as a joint that cannot be driven at all: the file
+described the right geometry and a robot that could not move. A test now holds all three columns to
+the constants, and the file was loaded with an outside parser (yourdfpy, not part of this
+repository's tests): it reads the same limits, and its tool frame at
+`q = (0.3, -0.4, 0.7, 1.1, -0.5, 0.2)` matches `robot.forward` to 1.1e-16. Inertias, meshes and collision geometry are not in it: this arm has none of those
+measured, and a URDF with invented inertias would be a worse lie than a URDF with none.
 
 ## Limits
 
