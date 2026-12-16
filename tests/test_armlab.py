@@ -849,6 +849,32 @@ def test_the_urdf_is_the_same_robot_as_the_model():
         q = rng.uniform(-1.0, 1.0, 6)
         err = np.abs(urdf.chain(text, q) - robot.forward(q)).max()
         assert err < 1e-12, err
+    # the inertials: mass and centre of mass are the ones dynamics uses, measured in each link's
+    # own frame rather than read back from the same table that wrote them
+    links = {l.get("name"): l for l in root.findall("link")}
+    out, _ = robot.frames(np.zeros(6))
+    pts = dynamics.com_points(np.zeros(6))
+    frames = {"link1": out[2], "link2": out[3], "link3": out[5], "link4": out[7], "link6": out[9]}
+    for k, (link, idx, _com, length, radius, axis) in enumerate(urdf.BODIES):
+        T = frames[link]
+        want_com = T[:3, :3].T @ (pts[k] - T[:3, 3])
+        got = links[link].find("inertial")
+        mass = float(got.find("mass").get("value"))
+        xyz = np.array([float(v) for v in got.find("origin").get("xyz").split()])
+        assert abs(mass - dynamics.MASSES[idx]) < 1e-12, (link, mass)
+        assert np.abs(xyz - want_com).max() < 1e-12, (link, xyz, want_com)
+        it = got.find("inertia")
+        diag = [float(it.get("ixx")), float(it.get("iyy")), float(it.get("izz"))]
+        assert min(diag) > 0.0, (link, diag)          # a singular tensor is rejected by loaders
+        across = mass * length * length / 12.0
+        if axis == "lump":
+            assert max(abs(d - 0.4 * mass * radius * radius) for d in diag) < 1e-12, (link, diag)
+        else:
+            others = [d for d in diag if abs(d - across) < 1e-12]
+            assert len(others) == 2, (link, diag, across)   # the two transverse moments are the rod's
+            axial = [d for d in diag if abs(d - across) >= 1e-12]
+            assert len(axial) == 1 and abs(axial[0] - 0.5 * mass * radius * radius) < 1e-12, (link, diag)
+
 
 
 def test_the_readme_badge_and_the_test_count_match_the_file():

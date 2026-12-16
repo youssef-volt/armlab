@@ -743,8 +743,17 @@ Those were zeros, which every loader reads as a joint that cannot be driven at a
 described the right geometry and a robot that could not move. A test now holds all three columns to
 the constants, and the file was loaded with an outside parser (yourdfpy, not part of this
 repository's tests): it reads the same limits, and its tool frame at
-`q = (0.3, -0.4, 0.7, 1.1, -0.5, 0.2)` matches `robot.forward` to 1.1e-16. Inertias, meshes and collision geometry are not in it: this arm has none of those
-measured, and a URDF with invented inertias would be a worse lie than a URDF with none.
+`q = (0.3, -0.4, 0.7, 1.1, -0.5, 0.2)` matches `robot.forward` to 1.1e-16.
+
+Each link now carries an inertial too, and it is the one this package already uses rather than a new
+invention: the mass from `dynamics.MASSES`, the centre of mass at the point `dynamics.com_points`
+puts it, and the tensor `dynamics` integrates. The test measures the centre of mass in each link's
+own frame from `robot.frames` instead of reading back the table that wrote it, so a wrong offset is
+caught. The one place the file is not the model is the moment about each long link's own axis: the
+model makes it zero, which is a singular tensor that most loaders reject, so the file gives that
+axis what a cylinder of the same mass and the collision radius would have. Both transverse moments
+are the model's, exactly. Meshes and collision geometry are still absent: there is nothing measured
+to put in them.
 
 ## Limits
 
