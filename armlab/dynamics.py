@@ -257,6 +257,28 @@ def potential_energy(q, masses=None, payload_kg=0.0):
                      for link in _links(q, masses, payload_kg)))
 
 
+#: friction, off by default and expressed as a fraction of each joint's own torque limit, so the
+#: size of the assumption is a number a reader can argue with instead of a made-up newton-metre
+DEFAULT_FRICTION_COULOMB_FRAC = 0.0
+DEFAULT_FRICTION_VISCOUS_FRAC_PER_RAD_S = 0.0
+FRICTION_SMOOTH_RAD_S = 0.05
+
+
+def friction_torque(qd, limits=None, coulomb_frac=DEFAULT_FRICTION_COULOMB_FRAC,
+                    viscous_frac_per_rad_s=DEFAULT_FRICTION_VISCOUS_FRAC_PER_RAD_S):
+    """Torque a joint has to spend fighting its own friction, per joint.
+
+    Coulomb friction is a constant that opposes motion, so it is signed by the joint's speed; the
+    sign is smoothed over FRICTION_SMOOTH_RAD_S so a sample sitting near zero speed does not flip
+    between +tau and -tau and report a spike that is not there. Viscous friction is linear in
+    speed. Both are sized against the joint's own torque limit, and both default to zero.
+    """
+    limits = TORQUE_LIMITS if limits is None else np.asarray(limits, dtype=float)
+    qd = np.asarray(qd, dtype=float)
+    return (coulomb_frac * limits * np.tanh(qd / FRICTION_SMOOTH_RAD_S)
+            + viscous_frac_per_rad_s * limits * qd)
+
+
 def motor_torque_available(qd, motor):
     """Torque a real drive can still deliver at each joint speed.
 
@@ -271,25 +293,35 @@ def motor_torque_available(qd, motor):
     return np.maximum(stall * (1.0 - frac), 1e-3 * stall)
 
 
-def _peak_usage(ts, qs, payload_kg, limits, motor=None):
+def _peak_usage(ts, qs, payload_kg, limits, motor=None, friction=None):
     """Peak torque and per-joint usage of the limits on a sampled trajectory.
 
     With ``motor`` the usage is against the torque still available at that joint's speed rather
-    than against a flat limit.
+    than against a flat limit. With ``friction`` the torque that joint has to spend on its own
+    friction is added to what the motor must deliver, since the drive has to supply both.
     """
     qd = np.gradient(qs, ts, axis=0)
     qdd = np.gradient(qd, ts, axis=0)
     taus = np.asarray([inverse_dynamics(qs[i], qd[i], qdd[i], payload_kg=payload_kg)
                        for i in range(len(ts))])
+    need = np.abs(taus)
+    if friction is not None:
+        f = np.asarray([friction_torque(qd[i], limits,
+                                        friction.get("coulomb_frac",
+                                                     DEFAULT_FRICTION_COULOMB_FRAC),
+                                        friction.get("viscous_frac_per_rad_s",
+                                                     DEFAULT_FRICTION_VISCOUS_FRAC_PER_RAD_S))
+                        for i in range(len(ts))])
+        need = need + np.abs(f)
     if motor is None:
-        use = np.abs(taus) / limits
+        use = need / limits
     else:
-        use = np.abs(taus) / motor_torque_available(qd, motor)
+        use = need / motor_torque_available(qd, motor)
     return np.max(np.abs(taus), axis=0), use, taus
 
 
 def time_scale_for_torque(q0, q1, payload_kg=0.0, limits=None, samples=101,
-                          k_hi=12.0, iters=12, motor=None):
+                          k_hi=12.0, iters=12, motor=None, friction=None):
     """Smallest multiple of the speed-limited time at which the move also fits the torques.
 
     Slowing a move by a factor k divides every joint speed by k and every acceleration by k^2, so
@@ -309,12 +341,13 @@ def time_scale_for_torque(q0, q1, payload_kg=0.0, limits=None, samples=101,
                          samples=samples)
         ts = np.asarray(mv["t"], dtype=float)
         qs = np.asarray(mv["q"], dtype=float)
-        peak, use, _ = _peak_usage(ts, qs, payload_kg, limits, motor=motor)
+        peak, use, _ = _peak_usage(ts, qs, payload_kg, limits, motor=motor, friction=friction)
         return mv, float(np.max(use)), int(np.argmax(np.max(use, axis=0)))
 
     mv1, usage1, worst1 = at(1.0)
     out = {
         "motor_curve": motor is not None,
+        "friction": dict(friction) if friction is not None else None,
         "duration_speed_limited_s": float(base["duration_s"]),
         "payload_kg": float(payload_kg),
         "limits": limits.tolist(),
@@ -345,7 +378,8 @@ def time_scale_for_torque(q0, q1, payload_kg=0.0, limits=None, samples=101,
     return out
 
 
-def torque_along_move(q0, q1, samples=101, payload_kg=0.0, limits=None, motor=None):
+def torque_along_move(q0, q1, samples=101, payload_kg=0.0, limits=None, motor=None,
+                      friction=None):
     """Peak torque on every joint along a rest-to-rest move, against the joint limits.
 
     The trajectory is the trapezoidal one from `timing.move`, differentiated numerically for
@@ -369,7 +403,12 @@ def torque_along_move(q0, q1, samples=101, payload_kg=0.0, limits=None, motor=No
         tau = inverse_dynamics(qs[i], qd[i], qdd[i], payload_kg=payload_kg)
         taus.append(tau.tolist())
         avail = limits if motor is None else motor_torque_available(qd[i], motor)
-        usage.append((np.abs(tau) / avail).tolist())
+        need = np.abs(tau)
+        if friction is not None:
+            need = need + np.abs(friction_torque(
+                qd[i], limits, friction.get("coulomb_frac", DEFAULT_FRICTION_COULOMB_FRAC),
+                friction.get("viscous_frac_per_rad_s", DEFAULT_FRICTION_VISCOUS_FRAC_PER_RAD_S)))
+        usage.append((need / avail).tolist())
     peak = np.max(np.abs(np.asarray(taus)), axis=0)
     use = np.max(np.asarray(usage), axis=0)
     # where the worst point is, and how fast that joint is going there: with a motor curve the
@@ -379,6 +418,7 @@ def torque_along_move(q0, q1, samples=101, payload_kg=0.0, limits=None, motor=No
     worst_speed = float(abs(qd[_wi][int(np.argmax(_u[_wi]))]))
     return {"duration_s": float(mv["duration_s"]), "peak_torque": peak.tolist(),
             "limits": limits.tolist(), "motor_curve": motor is not None,
+            "friction": dict(friction) if friction is not None else None,
             "peak_usage": float(np.max(use)),
             "worst_joint": int(np.argmax(use)), "can_move": bool(np.all(use <= 1.0)),
             "worst_joint_speed_rad_s": worst_speed,

@@ -879,6 +879,46 @@ def test_a_falling_torque_curve_costs_a_move_real_time():
     assert curve0["scale"] > flat0["scale"]
 
 
+def test_friction_that_is_zero_changes_nothing():
+    """The default must be the flat-limit answer, to the last digit."""
+    from armlab import dynamics
+    q0 = np.zeros(6)
+    q1 = np.array([0.6, -0.5, 0.7, 0.4, -0.3, 0.5])
+    a = dynamics.torque_along_move(q0, q1, payload_kg=1.2)
+    b = dynamics.torque_along_move(q0, q1, payload_kg=1.2,
+                                   friction={"coulomb_frac": 0.0,
+                                             "viscous_frac_per_rad_s": 0.0})
+    assert a["peak_usage"] == b["peak_usage"]
+    assert a["can_move"] == b["can_move"]
+
+
+def test_friction_costs_the_same_move_real_time():
+    """One bisection on the README's move: the pinned number, worse than the flat answer."""
+    from armlab import dynamics
+    q0 = np.zeros(6)
+    q1 = np.array([0.6, -0.5, 0.7, 0.4, -0.3, 0.5])
+    r = dynamics.time_scale_for_torque(q0, q1, payload_kg=1.2, samples=41,
+                                       friction={"coulomb_frac": 0.02,
+                                                 "viscous_frac_per_rad_s": 0.0})
+    assert r["friction"]["coulomb_frac"] == 0.02
+    assert r["scale"] > 1.66, r["scale"]
+    assert abs(r["scale"] - 1.92) < 0.05, r["scale"]
+    assert r["duration_s"] > 0.772, r["duration_s"]
+
+
+def test_friction_torque_is_zero_at_rest_and_bounded_by_the_assumption():
+    from armlab import dynamics
+    limits = np.array(dynamics.TORQUE_LIMITS, dtype=float)
+    qd = np.array([1.0, -1.0, 0.5, -0.2, 2.0, 0.0])
+    f = dynamics.friction_torque(qd, limits, coulomb_frac=0.02, viscous_frac_per_rad_s=0.01)
+    assert np.all(np.sign(f) == np.sign(qd)), f
+    bound = 0.02 * limits + 0.01 * limits * np.abs(qd)
+    assert np.all(np.abs(f) <= bound + 1e-12), f
+    assert np.allclose(dynamics.friction_torque(np.zeros(6), limits, 0.02, 0.01), 0.0)
+    more = dynamics.friction_torque(qd, limits, coulomb_frac=0.05, viscous_frac_per_rad_s=0.01)
+    assert np.all(np.abs(more) >= np.abs(f) - 1e-12)
+
+
 def test_the_urdf_is_the_same_robot_as_the_model():
     """The export has to describe this arm, not a plausible one: compose the file and compare."""
     import xml.etree.ElementTree as ET

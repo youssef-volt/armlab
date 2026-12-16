@@ -77,27 +77,48 @@ def cmd_timing(args):
         if args.motor_curve:
             motor = {"stall": dynamics.TORQUE_LIMITS,
                      "no_load": np.array(args.vmax, dtype=float) if args.vmax else timing.VMAX}
-        ts = dynamics.time_scale_for_torque(q0, q1, payload_kg=args.payload, motor=motor)
+        friction = None
+        if args.friction > 0.0 or args.friction_viscous > 0.0:
+            friction = {"coulomb_frac": args.friction,
+                        "viscous_frac_per_rad_s": args.friction_viscous}
+        ts = dynamics.time_scale_for_torque(q0, q1, payload_kg=args.payload, motor=motor,
+                                            friction=friction)
+        # the plain answer is printed as usual and the friction comparison is added below it, so
+        # the two numbers sit side by side instead of one silently replacing the other
+        plain = (dynamics.time_scale_for_torque(q0, q1, payload_kg=args.payload, motor=motor)
+                 if friction is not None else ts)
         print("")
         if motor is None:
             print("torque      at this pace the move needs %.0f%% of joint %d's limit%s."
-                  % (100.0 * ts["usage_at_speed_limited_time"], ts["worst_joint"],
+                  % (100.0 * plain["usage_at_speed_limited_time"], plain["worst_joint"],
                      "" if args.payload else " (no payload)"))
-        if ts["fits"] and ts["scale"] is not None and abs(ts["scale"] - 1.0) < 1e-9:
+        if plain["fits"] and plain["scale"] is not None and abs(plain["scale"] - 1.0) < 1e-9:
             print("            it fits: the speed limits decide this move, not the motors.")
-        elif ts["scale"] is None:
+        elif plain["scale"] is None:
             print("            slowing down does not fix it: at %g times the time it still needs "
                   "%.0f%% of joint %d's limit, because that torque is gravity holding the pose."
-                  % (12.0, 100.0 * ts["usage"], ts["worst_joint"]))
+                  % (12.0, 100.0 * plain["usage"], plain["worst_joint"]))
         elif motor is None:
             print("            it fits at %.2f times the time: %.3f s, with joint %d at its "
-                  "limit." % (ts["scale"], ts["duration_s"], ts["worst_joint"]))
+                  "limit." % (plain["scale"], plain["duration_s"], plain["worst_joint"]))
         if motor is not None:
             flat = dynamics.time_scale_for_torque(q0, q1, payload_kg=args.payload)
             print("            with the torque falling as the joint speeds up (stall = the limit, "
                   "no-load = the speed limit) the same move needs %.2f times the time: %.3f s, "
                   "against %.2f times and %.3f s on a flat limit."
                   % (ts["scale"], ts["duration_s"], flat["scale"], flat["duration_s"]))
+        if friction is not None:
+            if ts["scale"] is None:
+                print("            with friction worth %.0f%% of each limit (and %.2f%% per rad/s) "
+                      "it does not fit even at %g times the time."
+                      % (100.0 * args.friction, 100.0 * args.friction_viscous, 12.0))
+            else:
+                print("            with friction worth %.0f%% of each limit (and %.2f%% per rad/s) "
+                      "the same move needs %.2f times the time: %.3f s, against %.2f and %.3f s "
+                      "without it. The joint spends that torque, so it is added to what the motor "
+                      "has to deliver."
+                      % (100.0 * args.friction, 100.0 * args.friction_viscous, ts["scale"],
+                         ts["duration_s"], plain["scale"], plain["duration_s"]))
     return r
 
 
@@ -109,8 +130,12 @@ def cmd_dyn(args):
         motor = None
         if args.motor_curve:
             motor = {"stall": dynamics.TORQUE_LIMITS, "no_load": timing.VMAX}
+        friction = None
+        if args.friction > 0.0 or args.friction_viscous > 0.0:
+            friction = {"coulomb_frac": args.friction,
+                        "viscous_frac_per_rad_s": args.friction_viscous}
         r = dynamics.torque_along_move(q0, q1, samples=args.samples, payload_kg=args.payload,
-                                       motor=motor)
+                                       motor=motor, friction=friction)
         if args.json:
             print(json.dumps(r, indent=1))
             return r
@@ -132,9 +157,17 @@ def cmd_dyn(args):
                   "%.0f%% of a flat limit."
                   % (r["worst_joint"] + 1, r["worst_joint_speed_rad_s"], r["peak_usage"],
                      100 * flat["peak_usage"]))
-        print("Masses, inertias and torque limits are assumed, not measured. No friction, no "
-              "gearbox, no controller%s."
-              % ("" if motor is None else
+        if friction is not None:
+            plain = dynamics.torque_along_move(q0, q1, samples=args.samples,
+                                               payload_kg=args.payload, motor=motor)
+            print("With friction worth %.0f%% of each limit (and %.2f%% per rad/s) the worst joint "
+                  "is %d at %.0f%% of what the motor has there, against %.0f%% without it."
+                  % (100.0 * args.friction, 100.0 * args.friction_viscous, r["worst_joint"] + 1,
+                     100 * r["peak_usage"], 100 * plain["peak_usage"]))
+        print("Masses, inertias and torque limits are assumed, not measured. %s, no gearbox, no "
+              "controller%s."
+              % ("Friction is an assumption too" if friction is not None else "No friction",
+                 "" if motor is None else
                  "; the motor curve is assumed too: stall = the limit, no-load = the speed limit"))
         return r
     q = np.array(args.q or [0.0] * 6, dtype=float)
@@ -430,6 +463,11 @@ def main(argv=None):
                    help="with --torque, let the available torque fall with joint speed (stall "
                         "torque = the joint limit, no-load speed = the speed limit) instead of "
                         "assuming a flat limit at every speed")
+    t.add_argument("--friction", type=float, default=0.0,
+                   help="Coulomb friction as a fraction of each joint's torque limit (assumed); "
+                        "the joint spends it, so the motor has to supply it too")
+    t.add_argument("--friction-viscous", type=float, default=0.0,
+                   help="viscous friction as a fraction of each joint's limit per rad/s (assumed)")
     t.add_argument("--json", action="store_true")
     t.set_defaults(func=cmd_timing)
 
@@ -451,6 +489,10 @@ def main(argv=None):
     d.add_argument("--motor-curve", action="store_true",
                    help="with --move, measure the torque against what a motor can deliver at that "
                         "joint speed (stall = the limit, no-load = the speed limit)")
+    d.add_argument("--friction", type=float, default=0.0,
+                   help="Coulomb friction as a fraction of each joint's torque limit (assumed)")
+    d.add_argument("--friction-viscous", type=float, default=0.0,
+                   help="viscous friction as a fraction of each joint's limit per rad/s (assumed)")
     d.add_argument("--json", action="store_true")
     d.set_defaults(func=cmd_dyn)
     pa = sub.add_parser("path", help="follow a Cartesian line or circle through the solver")
