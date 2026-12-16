@@ -603,7 +603,6 @@ point of the slice and classifies each one by the first thing that stops it.
 
 ```bash
 python3 -m armlab sweep --nx 49 --nz 31
-python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 -m armlab encoder    # what the encoder count size costs at the tool
 python3 -m armlab offsets    # what a wrong joint zero costs at the tool
 ```
@@ -795,6 +794,7 @@ python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 
 python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down --margin 0.01 --refine
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
+python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 tests/test_armlab.py     # 72 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
@@ -815,7 +815,8 @@ armlab/collision.py        capsule clearances: self-collision, the floor, and th
 armlab/bench.py            the measurements: round trip, seeds, reachability, singularity, timing
 armlab/pathsweep.py        the path layer at scale: sweep a stroke over a slice and count
 armlab/urdf.py             the same six-joint chain as a URDF, with the file checked against the model
-armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque, dyn, path, sweep, collide, urdf
+armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque, dyn, path, sweep, collide, urdf,
+                           calibrate, offsets, encoder
 demo/engine.js             the same kinematics in JavaScript, used by the page
 demo/index.html            the interactive page, no build step
 results/bench.json         every number in this README, with the poses behind it
