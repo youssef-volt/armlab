@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-83%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-84%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -759,6 +759,41 @@ unreachable. `ik.solve(..., numeric_fallback=False)` skips that, which is what m
 sweep take six seconds instead of minutes. The verdict is the same either way, and a test pins that.
 
 
+### The slice with the bench in it
+
+The sweep above runs against the floor, and the stroke it places starts wherever the grid puts it -
+including below the top of any table the arm is bolted to. `--table-half` and `--table-top` put the
+same slab in this check as in the pose and path checks, so all three are about the same cell:
+
+```bash
+python3 -m armlab sweep --nx 49 --nz 31 --table-half 0.45 --table-top -0.05
+```
+
+```
+A 150 mm vertical stroke at every point of the 49 by 31 slice at y=0, 10 mm margin, feed 0.10 m/s:
+
+| what | strokes | share |
+| --- | --- | --- |
+| the whole slice | 1519 | 100% |
+| stopped: unreachable | 1041 | 68.5% |
+| stopped: collision | 288 | 19.0% |
+| stopped: branch | 2 | 0.1% |
+| stopped: speed | 0 | 0.0% |
+| executed end to end | 188 | 12.4% |
+| table in the world | half extent 0.45 m, top at -0.05 m |
+
+Of the 478 strokes that have a reachable start, 188 run to the end: 39.3%. The other 290 are lost to the path layer, not to the workspace - a point can be reachable and still not be somewhere the tool can move.
+
+Each stroke is solved point by point on the branch nearest the previous point, so a stroke that jumps branch is reported as a branch failure rather than quietly taking the other solution. Unreachable poses are answered by the closed form alone: the numeric fallback cannot reach a pose that is outside the workspace, and it costs two orders of magnitude more.
+```
+
+Without the table the same grid executes 414 strokes, 27.3% of the slice, and only 52 are stopped by
+a collision. With a 0.45 m bench whose top is 50 mm below the base joint, 188 execute and 288 are
+stopped by one: the bench takes out more than half of the strokes the floor-only slice says the tool
+can move in, and it does it in the collision column rather than by making anything unreachable. The
+reachability count does not move at all, which is the point - a stroke that ends up inside the table
+is still a stroke the arm can reach.
+
 ## What a move costs
 
 Holding still is half the question. The other half is what the motors pay while the arm moves, and
@@ -878,7 +913,8 @@ forward kinematics says.
   uses the same capsules at every waypoint, so it inherits the same assumption, and it takes the
   table too (`path --table-half`, `--table-top`): on a 0.2 m line above a bench 20 mm below the base
   plane, a path the floor-only check calls clear is inside the table at 35 of its 41 points. The
-  reach-and-stroke sweep is still floor-only. It samples the path,
+  reach-and-stroke sweep takes the same slab (`sweep --table-half`, `--table-top`), and there it
+  removes more than half of the strokes the floor-only slice executes: 414 of 1519 down to 188. It samples the path,
   so a gap between samples is a place a collision could hide; `path --refine` splits until every
   interval is shorter than its own clearance, which bounds that gap rather than removing it - the
   bound is a heuristic on how fast clearance can change, not a proof.
@@ -978,7 +1014,7 @@ python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
-python3 tests/test_armlab.py     # 83 tests, no pytest needed
+python3 tests/test_armlab.py     # 84 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

@@ -23,7 +23,7 @@ def _stroke(x, z0, z1, n, seed):
     return [(x, 0.0, z0 + (z1 - z0) * k / (n - 1.0)) for k in range(n)]
 
 
-def _classify(points, margin, feed_mps, vmax):
+def _classify(points, margin, feed_mps, vmax, table=None):
     """Which of the four things stops this stroke, if any."""
     from . import timing
     seed = np.zeros(6)
@@ -41,7 +41,7 @@ def _classify(points, margin, feed_mps, vmax):
         r = ik.solve(T, seed=q, prefer=q, numeric_fallback=False)
         if not r["ok"]:
             hit["unreachable"] = True
-        _, gap = collision.worst(r["q"], None)
+        _, gap = collision.worst(r["q"], None, table)
         min_clear = min(min_clear, gap)
         if gap <= margin:
             hit["collision"] = True
@@ -64,7 +64,7 @@ def _classify(points, margin, feed_mps, vmax):
 
 
 def sweep(nx=41, nz=29, stroke_m=0.15, x_range=(-0.75, 0.75), z_range=(-0.40, 0.95),
-          margin=0.01, feed_mps=0.1, points=21, vmax=None):
+          margin=0.01, feed_mps=0.1, points=21, vmax=None, table=None):
     """Place a vertical stroke at every grid point and classify it.
 
     The stroke starts at each grid point and goes up by ``stroke_m``, so the map reads as "from
@@ -78,7 +78,7 @@ def sweep(nx=41, nz=29, stroke_m=0.15, x_range=(-0.75, 0.75), z_range=(-0.40, 0.
         row, crow = [], []
         for i, x in enumerate(xs):
             pts = _stroke(float(x), float(z), float(z) + stroke_m, points, None)
-            reason, min_clear, _step = _classify(pts, margin, feed_mps, vmax)
+            reason, min_clear, _step = _classify(pts, margin, feed_mps, vmax, table)
             row.append(reason)
             crow.append(round(float(min_clear), 4))
             counts[reason] += 1
@@ -91,6 +91,7 @@ def sweep(nx=41, nz=29, stroke_m=0.15, x_range=(-0.75, 0.75), z_range=(-0.40, 0.
         "stroke_m": stroke_m, "margin_m": margin, "feed_mps": feed_mps, "points": points,
         "orientation": "tool pointing straight down",
         "floor_z": collision.FLOOR_Z,
+        "table": None if table is None else {"half_xy_m": table[0], "top_z_m": table[1]},
         "cells": total, "counts": counts,
         "fraction_ok": round(counts["ok"] / total, 4),
         # the number that isolates the path layer: of the strokes that have somewhere to start
@@ -114,6 +115,9 @@ def to_markdown(rep):
             reason, c[reason], 100.0 * c[reason] / rep["cells"]))
     lines.append("| executed end to end | %d | %.1f%% |" % (
         c["ok"], 100.0 * rep["fraction_ok"]))
+    if rep.get("table"):
+        lines.append("| table in the world | half extent %.2f m, top at %.2f m |" % (
+            rep["table"]["half_xy_m"], rep["table"]["top_z_m"]))
     lines.append("")
     if rep["fraction_ok_of_reachable"] is not None:
         lines.append("Of the %d strokes that have a reachable start, %d run to the end: %.1f%%. "

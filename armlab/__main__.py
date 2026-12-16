@@ -264,8 +264,9 @@ def cmd_sweep(args):
         else:
             print(pathsweep.feed_sweep_markdown(rep))
         return rep
+    table = (args.table_half, args.table_top) if args.table_half else None
     r = pathsweep.sweep(nx=args.nx, nz=args.nz, stroke_m=args.stroke, margin=args.margin,
-                        feed_mps=args.feed, points=args.points)
+                        feed_mps=args.feed, points=args.points, table=table)
     if args.json:
         print(json.dumps(r, indent=1))
         return r
@@ -540,6 +541,10 @@ def main(argv=None):
     sw.add_argument("--feed-sweep", action="store_true",
                     help="sweep the feed rate instead of one feed: what the slice costs in speed")
     sw.add_argument("--points", type=int, default=21, help="samples along each stroke")
+    sw.add_argument("--table-half", type=float, default=0.0,
+                    help="half extent of a table slab centred on the base, m; 0 means no table")
+    sw.add_argument("--table-top", type=float, default=-0.05,
+                    help="height of the table's top surface, m, below the base joint")
     sw.add_argument("--json", action="store_true")
     sw.set_defaults(func=cmd_sweep)
     co = sub.add_parser("collide", help="capsule clearances: self-collision and the floor")

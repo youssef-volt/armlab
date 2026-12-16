@@ -991,6 +991,23 @@ def test_a_path_that_clears_the_floor_can_be_inside_the_table():
     assert "table in the world" in md and "half extent 0.45 m" in md, md
 
 
+def test_the_reach_and_stroke_sweep_takes_the_table_too():
+    """The sweep was floor-only while the pose and path checks had the bench."""
+    from armlab import pathsweep
+    plain = pathsweep.sweep(nx=49, nz=31)
+    bench = pathsweep.sweep(nx=49, nz=31, table=(0.45, -0.05))
+    assert plain["table"] is None
+    assert plain["counts"]["ok"] == 414, plain["counts"]
+    assert plain["counts"]["collision"] == 52, plain["counts"]
+    assert bench["counts"]["ok"] == 188, bench["counts"]
+    assert bench["counts"]["collision"] == 288, bench["counts"]
+    # the bench removes strokes; it does not make the workspace any smaller
+    assert bench["counts"]["unreachable"] == plain["counts"]["unreachable"]
+    assert bench["table"] == {"half_xy_m": 0.45, "top_z_m": -0.05}
+    md = pathsweep.to_markdown(bench)
+    assert "table in the world" in md and "half extent 0.45 m" in md, md
+
+
 def test_the_page_labels_the_one_number_that_is_not_a_property_of_the_arm():
     """The timing card is wall-clock; unlabelled it makes the page churn when bench is re-run."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
