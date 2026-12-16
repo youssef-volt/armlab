@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-71%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-72%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -794,7 +794,7 @@ python3 -m armlab path --waypoints 0.30 0 0.10 0.30 0 0.30 0.10 0 0.30 --points 
 python3 -m armlab path --line -0.22 0.02 0.05 0.22 0.02 0.05 --points 5 --down --margin 0.01 --refine
 python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
-python3 tests/test_armlab.py     # 71 tests, no pytest needed
+python3 tests/test_armlab.py     # 72 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
@@ -813,7 +813,8 @@ armlab/path.py             Cartesian line and circle following, branch continuit
 armlab/collision.py        capsule clearances: self-collision, the floor, and the sweep
 armlab/bench.py            the measurements: round trip, seeds, reachability, singularity, timing
 armlab/pathsweep.py        the path layer at scale: sweep a stroke over a slice and count
-armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque, dyn, path, sweep, collide
+armlab/urdf.py             the same six-joint chain as a URDF, with the file checked against the model
+armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque, dyn, path, sweep, collide, urdf
 demo/engine.js             the same kinematics in JavaScript, used by the page
 demo/index.html            the interactive page, no build step
 results/bench.json         every number in this README, with the poses behind it
