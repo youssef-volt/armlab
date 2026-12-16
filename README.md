@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-82%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-83%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -371,6 +371,45 @@ Two bounds to keep with it. The clearance to the box is sampled along each capsu
 in closed form, so it can only look larger than it is - the same direction of error as the path
 sampling. And a table is not a fixture: no cable, no vise, no work piece, and the table itself has no
 thickness below its top surface, so the model cannot catch a link passing underneath the edge.
+
+### The same table under a path
+
+The sweep above is poses. `armlab path` asks the other question - follow this curve and tell me the
+tightest clearance along the way - and until now it only knew about the floor, so a path could be
+reported clear of the world while dragging the forearm through the bench. `--table-half` and
+`--table-top` now go through the path check as well, so both checks are about the same cell.
+
+```bash
+python3 -m armlab path --line 0.15 0 0.20 0.35 0 0.20 --points 41 --down --margin 0.02 \
+        --table-half 0.45 --table-top -0.02
+```
+
+```
+Line: 41 points, 0.200 m, feed 0.10 m/s, 2.00 s, tool orientation down
+
+| what | value |
+| --- | --- |
+| max path error | 1.67e-16 m |
+| unreachable points | 0 |
+| largest joint step | 0.026 rad |
+| branch stayed put | yes |
+| joint speeds inside limits | yes |
+| worst joint | 3 at 18% of its limit |
+| table in the world | half extent 0.45 m, top at -0.02 m |
+| tightest clearance | -5 mm (table at point 28) |
+| clear of the world | no, 35 of 41 points inside the 20 mm margin |
+
+Closed-form IK at every point, each solved on the branch nearest the previous one. No dynamics: the speed column is the feed rate divided into joint motion, not a torque.
+```
+
+Without the table the same line is clean: 41 points, no unreachable point, the branch holds, and the
+tightest clearance is 32 mm on link2-link4 with the world reported clear. On a bench whose top is
+20 mm below the base plane it is inside the table at 35 of its 41 points, tightest -5 mm at point 28.
+The tool is 200 mm above that surface the whole way; the forearm is not, and no floor test can see it.
+
+The same two bounds apply as in the pose sweep, and they point the same way: the box clearance is
+sampled along each capsule, so -5 mm is the optimistic end of what the forearm is doing. The
+reach-and-stroke sweep (`armlab sweep`) still runs against the floor alone.
 
 ## What it can hold
 
@@ -836,7 +875,10 @@ forward kinematics says.
   0.45 m half extent), so the single-plane numbers are answers about an arm in an empty room. The reach map
   shades the cells the capsules cannot occupy, so the 9.3% is only as good as those radii, and
   halving them moves the number (the sweep in `armlab collide --sweep` reports both). The path check
-  uses the same capsules at every waypoint, so it inherits the same assumption. It samples the path,
+  uses the same capsules at every waypoint, so it inherits the same assumption, and it takes the
+  table too (`path --table-half`, `--table-top`): on a 0.2 m line above a bench 20 mm below the base
+  plane, a path the floor-only check calls clear is inside the table at 35 of its 41 points. The
+  reach-and-stroke sweep is still floor-only. It samples the path,
   so a gap between samples is a place a collision could hide; `path --refine` splits until every
   interval is shorter than its own clearance, which bounds that gap rather than removing it - the
   bound is a heuristic on how fast clearance can change, not a proof.
@@ -936,7 +978,7 @@ python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
-python3 tests/test_armlab.py     # 82 tests, no pytest needed
+python3 tests/test_armlab.py     # 83 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

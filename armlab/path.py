@@ -85,7 +85,7 @@ def by_segment(result, edges):
     return out
 
 
-def _solve_points(points, R, seed, radii):
+def _solve_points(points, R, seed, radii, table=None):
     """Solve every point with the previous joint vector as the preferred branch."""
     q = np.asarray(seed, dtype=float).copy()
     qs, errs, unreachable, gaps = [], [], [], []
@@ -99,7 +99,7 @@ def _solve_points(points, R, seed, radii):
         errs.append(float(np.linalg.norm(rb.forward(r["q"])[:3, 3] - p)))
         if not r["ok"]:
             unreachable.append(k)
-        pair, gap = collision_gap(r["q"], radii)
+        pair, gap = collision_gap(r["q"], radii, table)
         gaps.append(gap)
         if gap < tightest[1]:
             tightest = (k, gap, pair)
@@ -107,20 +107,24 @@ def _solve_points(points, R, seed, radii):
     return qs, errs, unreachable, gaps, tightest
 
 
-def collision_gap(q, radii):
+def collision_gap(q, radii, table=None):
     """Clearance at one joint vector, imported lazily so this module stays importable alone."""
     from . import collision
-    return collision.worst(q, radii)
+    return collision.worst(q, radii, table)
 
 
 def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None,
-           orientation=None, refine_m=None, min_step_m=0.002, max_points=2000):
+           orientation=None, refine_m=None, min_step_m=0.002, max_points=2000, table=None):
     """Solve every point with the previous joint vector as the preferred branch.
 
     Returns the joint path plus what a machine would care about: the Cartesian error at each
     point, the largest joint step between neighbouring points, the joint speed the feed rate
     demands against the joint speed limit, and - because a path can be perfectly reachable and
     still drag the arm through itself or the floor - the clearance at every point.
+
+    ``table`` puts the slab from ``collision`` in the world for the same reason it is there for the
+    pose check: a path that clears the floor at every waypoint can still be inside the thing the arm
+    is bolted to, and the clearance column is only about the world it was given.
     """
     from . import collision, timing
     seed = np.zeros(6) if seed is None else np.asarray(seed, dtype=float)
@@ -139,7 +143,7 @@ def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None,
         if R.shape != (3, 3):
             raise ValueError("orientation must be a 3x3 rotation, 'down', or None")
     points = [np.asarray(p, dtype=float) for p in points]
-    qs, errs, unreachable, gaps, tightest = _solve_points(points, R, seed, radii)
+    qs, errs, unreachable, gaps, tightest = _solve_points(points, R, seed, radii, table)
     added = 0
     if refine_m is not None and len(points) > 1:
         # a path is only checked where it was sampled, so a tight spot between two samples is
@@ -167,7 +171,7 @@ def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None,
             new_points.append(points[-1])
             points = new_points
             added += len(cand)
-            qs, errs, unreachable, gaps, tightest = _solve_points(points, R, seed, radii)
+            qs, errs, unreachable, gaps, tightest = _solve_points(points, R, seed, radii, table)
     # feed rate -> time per segment -> joint speed
     seg = [float(np.linalg.norm(np.asarray(points[k + 1]) - np.asarray(points[k])))
            for k in range(len(points) - 1)]
@@ -203,6 +207,7 @@ def follow(points, seed=None, feed_mps=0.1, vmax=None, margin=0.0, radii=None,
         "continuous": bool(np.max(steps) < 0.5) if len(steps) else True,
         "closes": bool(np.all(np.abs(ik.wrap(qs[-1] - qs[0])) < 1e-6)) if len(qs) > 1 else True,
         "margin_m": margin,
+        "table": None if table is None else {"half_xy_m": table[0], "top_z_m": table[1]},
         "min_clearance_m": tightest[1] if gaps else None,
         "min_clearance_pair": tightest[2],
         "min_clearance_index": tightest[0] if gaps else None,
@@ -237,6 +242,9 @@ def to_markdown(kind, result):
         "| joint speeds inside limits | %s |" % ("yes" if result["within_speed_limits"] else "no"),
         "| worst joint | %d at %.0f%% of its limit |" % (result["worst_joint"] + 1,
                                                          100 * result["worst_ratio"])]
+    if result.get("table"):
+        lines.append("| table in the world | half extent %.2f m, top at %.2f m |"
+                     % (result["table"]["half_xy_m"], result["table"]["top_z_m"]))
     if result.get("min_clearance_m") is not None:
         lines.append("| tightest clearance | %.0f mm (%s at point %d) |" % (
             1000 * result["min_clearance_m"], result["min_clearance_pair"],

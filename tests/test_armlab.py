@@ -972,6 +972,25 @@ def test_the_urdf_is_the_same_robot_as_the_model():
 
 
 
+def test_a_path_that_clears_the_floor_can_be_inside_the_table():
+    """The path check reported "clear of the world" while only knowing about the floor."""
+    from armlab import path as path_mod
+    pts = path_mod.line([0.15, 0.0, 0.20], [0.35, 0.0, 0.20], n=41)
+    floor = path_mod.follow(pts, feed_mps=0.05, margin=0.02, orientation="down")
+    assert floor["collision_free"], floor["min_clearance_m"]
+    assert floor["min_clearance_pair"] == "link2-link4", floor["min_clearance_pair"]
+    assert abs(floor["min_clearance_m"] - 0.032) < 0.002, floor["min_clearance_m"]
+    assert floor["table"] is None
+    bench = path_mod.follow(pts, feed_mps=0.05, margin=0.02, orientation="down",
+                            table=(0.45, -0.02))
+    assert not bench["collision_free"], bench["min_clearance_m"]
+    assert bench["min_clearance_pair"] == "table", bench["min_clearance_pair"]
+    assert len(bench["blocked"]) == 35, len(bench["blocked"])
+    assert bench["table"] == {"half_xy_m": 0.45, "top_z_m": -0.02}, bench["table"]
+    md = path_mod.to_markdown("Line", bench)
+    assert "table in the world" in md and "half extent 0.45 m" in md, md
+
+
 def test_the_page_labels_the_one_number_that_is_not_a_property_of_the_arm():
     """The timing card is wall-clock; unlabelled it makes the page churn when bench is re-run."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

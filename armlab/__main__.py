@@ -232,8 +232,10 @@ def cmd_path(args):
         raise SystemExit("give --line x0 y0 z0 x1 y1 z1, --circle cx cy cz r, or --waypoints")
     seed = np.array(args.seed, dtype=float) if args.seed else None
     orient = "down" if args.down else None
+    table = (args.table_half, args.table_top) if args.table_half else None
     r = path_mod.follow(pts, seed=seed, feed_mps=args.feed, margin=args.margin,
-                        orientation=orient, refine_m=(1.0 if args.refine else None))
+                        orientation=orient, refine_m=(1.0 if args.refine else None),
+                        table=table)
     if args.json:
         print(json.dumps(r, indent=1))
         return r
@@ -515,6 +517,10 @@ def main(argv=None):
     pa.add_argument("--plane", default="xy", choices=["xy", "xz", "yz"])
     pa.add_argument("--feed", type=float, default=0.1, help="tool feed rate, m/s")
     pa.add_argument("--margin", type=float, default=0.0, help="required clearance along the path, m")
+    pa.add_argument("--table-half", type=float, default=0.0,
+                    help="half extent of a table slab centred on the base, m; 0 means no table")
+    pa.add_argument("--table-top", type=float, default=-0.05,
+                    help="height of the table's top surface, m, below the base joint")
     pa.add_argument("--down", action="store_true",
                     help="hold the tool pointing straight down, the orientation the reach map uses, "
                          "instead of inheriting the seed's")
