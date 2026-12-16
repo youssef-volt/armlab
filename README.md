@@ -603,6 +603,7 @@ point of the slice and classifies each one by the first thing that stops it.
 
 ```bash
 python3 -m armlab sweep --nx 49 --nz 31
+python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 -m armlab encoder    # what the encoder count size costs at the tool
 python3 -m armlab offsets    # what a wrong joint zero costs at the tool
 ```
