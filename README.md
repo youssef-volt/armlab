@@ -1196,18 +1196,18 @@ further slowing helps: the pose has to be held whatever the speed. That is the s
 floor the friction section runs into from the other side.
 ```
 
-The inertia is the loud one. At 50:1 the rotor is 0.25 kg m^2 at every joint, which is 0.46 times
-everything the arm itself has at joint 1 - half the whole arm, in a single number - and the move goes
-from 1.66 times the speed-limited time to 2.33. At 100:1 the rotor alone is twice joint 1's inertia
-and the move nearly quadruples. This is why a real arm's gearbox is not a detail you leave out of a
-dynamics model, and why the wrist number in this repository is a fiction: joint 6's own inertia is
-0.0002 kg m^2, so the same rotor is 1200 times what that joint has to move.
+The two costs behave differently under the one lever a move has. Slowing it divides the inertial
+torque by the square of the slow-down factor, so the rotor's inertia is a cost at speed and only at
+speed: at 50:1 it is what turns a 1.66 into a 2.33, and a slower move buys it back. The mesh does not
+move at all, because it multiplies every torque the motor delivers, including the gravity torque that
+is there while the arm stands still - a pose that needs 93% of joint 2's limit needs 93% of it at any
+pace, so the 18% the mesh adds has nowhere to come from. That is also why the wrist number above is
+worth reading twice: this arm's wrist bodies are lumps of a few grams, and no real wrist is that close
+to being inertia-free.
 
-The mesh is the part that cannot be bought back with time. Slowing a move divides the inertial torque
-by the square of the slow-down factor and leaves the gravity torque alone, so at 12 times the time the
-pose itself still needs 93% of joint 2's limit; the 18% the mesh adds takes that to 110%, and no pace
-fixes it. A move that fits the flat limits can be a move this drive cannot make, for a reason that has
-nothing to do with how fast it goes.
+Both are assumptions, like the masses and the limits: the rotor and the mesh are numbers this
+repository made up, and both default to off, so every other number in this README is still the
+gearless arm it was.
 
 ## Reproduce it
 
