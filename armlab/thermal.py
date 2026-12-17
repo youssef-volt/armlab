@@ -191,6 +191,10 @@ def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05
                 # there is cheap and useless. The manipulability column already collapses there, but
                 # it collapses for the whole arm, so this says which of the two is responsible.
                 "wrist_clear": abs(float(q[4])),
+                # which way the flange's own z axis points in the world: a park that leaves the tool
+                # pointing down is a pose a tool changer or a camera can use, one pointing up is a
+                # pose the arm is only resting in. +1 is straight up, -1 straight down.
+                "tool_up": float(rb.forward(q)[2, 2]),
                 "max_usage_raw": u_raw,
                 "duty_allowed": 1.0 / (u ** 2) if u > 0 else float("inf"),
                 "duty_allowed_raw": 1.0 / (u_raw ** 2) if u_raw > 0 else float("inf")}
@@ -207,7 +211,7 @@ def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05
                      "max_usage": max(zero_usage - friction_frac, 0.0),
                      "max_usage_raw": zero_usage,
                      "worst_joint": int(np.argmax(np.abs(zero) / limits)) + 1, "manip": zero_manip,
-                     "wrist_clear": 0.0,
+                     "wrist_clear": 0.0, "tool_up": float(rb.forward(np.zeros(6))[2, 2]),
                      "duty_allowed": (1.0 / ((zero_usage - friction_frac) ** 2)
                                       if zero_usage > friction_frac else float("inf")),
                      "duty_allowed_raw": (1.0 / (zero_usage ** 2) if zero_usage > 0
@@ -259,6 +263,17 @@ def park_travel_markdown(travel):
            zero["travel_rad"] - best["travel_rad"]), width=100)
 
 
+def tool_axis(up):
+    """Which way the tool points, in words a cell would use rather than a cosine."""
+    if up > 0.7:
+        return "up"
+    if up < -0.7:
+        return "down"
+    if abs(up) < 0.05:
+        return "level"
+    return "level (%+.1f)" % up
+
+
 def park_markdown(rep):
     def duty(d):
         return "continuous" if d >= 1.0 else "%.0f%%" % (100.0 * d)
@@ -279,23 +294,23 @@ def park_markdown(rep):
            "which is the second number in each row." % (100.0 * fric)), width=100), ""]
     if fric > 0.0:
         lines += ["| pose | held torque, with friction | without | worst joint | manipulability "
-                  "| wrist from singular | duty allowed there |",
-                  "| --- | --- | --- | --- | --- | --- | --- |"]
+                  "| wrist from singular | tool axis | duty allowed there |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     else:
         lines += ["| pose | held torque | worst joint | manipulability | wrist from singular "
-                  "| duty allowed there |",
-                  "| --- | --- | --- | --- | --- | --- |"]
+                  "| tool axis | duty allowed there |",
+                  "| --- | --- | --- | --- | --- | --- | --- |"]
     for key in ("best", "zero", "worst"):
         r = rep[key]
         if fric > 0.0:
-            lines.append("| %s | %.0f%% | %.0f%% | %d | %.4f | %.2f rad | %s |"
+            lines.append("| %s | %.0f%% | %.0f%% | %d | %.4f | %.2f rad | %s | %s |"
                          % (r["tag"], 100.0 * r["max_usage"], 100.0 * r["max_usage_raw"],
                             r["worst_joint"], r["manip"], r["wrist_clear"],
-                            duty(r["duty_allowed"])))
+                            tool_axis(r["tool_up"]), duty(r["duty_allowed"])))
         else:
-            lines.append("| %s | %.0f%% | %d | %.4f | %.2f rad | %s |"
+            lines.append("| %s | %.0f%% | %d | %.4f | %.2f rad | %s | %s |"
                          % (r["tag"], 100.0 * r["max_usage"], r["worst_joint"], r["manip"],
-                            r["wrist_clear"], duty(r["duty_allowed"])))
+                            r["wrist_clear"], tool_axis(r["tool_up"]), duty(r["duty_allowed"])))
     lines += ["", "Least heat at q = [%s]," % ", ".join("%.2f" % v for v in rep["best"]["pose"]),
               "most at q = [%s]." % ", ".join("%.2f" % v for v in rep["worst"]["pose"])]
     return "\n".join(lines)

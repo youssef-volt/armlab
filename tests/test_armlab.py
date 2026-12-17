@@ -1346,6 +1346,16 @@ def test_the_park_search_drops_the_poses_the_arm_cannot_stand_in():
         loose["best"]["max_usage"], rep["best"]["max_usage"])
 
 
+def test_the_park_table_says_which_way_the_tool_points():
+    """The section's claim: the direction is reported, and the cheap pose happens to point it down."""
+    from armlab import thermal
+    rep = thermal.park_search(payload_kg=3.0)
+    assert rep["best"]["tool_up"] < -0.7, rep["best"]["tool_up"]
+    assert rep["zero"]["tool_up"] > 0.7, rep["zero"]["tool_up"]
+    assert thermal.tool_axis(-0.99) == "down" and thermal.tool_axis(0.99) == "up"
+    assert thermal.tool_axis(0.0) == "level"
+
+
 def test_the_cheap_park_is_not_expensive_to_leave():
     """The section's claim: the travel to a task pose is dominated by the task, not by the park."""
     from armlab import thermal
