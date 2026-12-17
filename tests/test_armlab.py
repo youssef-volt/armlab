@@ -1294,5 +1294,25 @@ def test_the_flat_limit_refuses_a_move_the_winding_allows():
     assert row["duty_allowed"] >= 1.0, "and the winding is supposed to allow it continuously"
 
 
+def test_the_readme_hold_table_is_the_commands_own_output():
+    rep = thermal.hold_table([0.0] * 6, [0.6, -0.5, 0.7, 0.4, -0.3, 0.5], [0.0] * 6, payload_kg=3.0)
+    text = thermal.hold_table_markdown(rep, "0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5", "the zero pose")
+    readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "README.md")).read()
+    assert text in readme, "the hold table in the README is not what the code prints"
+
+
+def test_a_dwell_cools_this_cycle_rather_than_heating_it():
+    # the claim the section makes: adding a dwell raises the duty the cycle may run at, because the
+    # held pose draws less than the move's own mean square
+    rep = thermal.hold_table([0.0] * 6, [0.6, -0.5, 0.7, 0.4, -0.3, 0.5], [0.0] * 6, payload_kg=3.0)
+    duties = [r["duty_allowed"] for r in rep["rows"]]
+    assert duties[0] < duties[1], duties
+    assert max(duties) < 1.0, "this payload is supposed to stay above the continuous rating"
+    # and the held torque is what decides it: here it is just under the move's own RMS
+    assert abs(rep["hold_usage"] - rep["rows"][0]["rms_usage"]) < 0.05, (rep["hold_usage"],
+                                                                        rep["rows"][0]["rms_usage"])
+
+
 if __name__ == "__main__":
     main()

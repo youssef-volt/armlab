@@ -48,20 +48,40 @@ def _u2_profile(taus, limits):
 
 def move_thermal(q0, q1, samples=101, payload_kg=0.0, limits=None, duties=DUTIES,
                  tau_thermal_s=TAU_THERMAL_S, rated_rise_k=RATED_RISE_K,
-                 max_rise_k=MAX_RISE_K, dt=0.02, horizons=10.0):
+                 max_rise_k=MAX_RISE_K, dt=0.02, horizons=10.0, hold_pose=None, hold_s=0.0):
     """A repeated move: peak and RMS usage, the duty cycle it may run at, and where it settles.
 
     ``horizons`` is how many thermal time constants to integrate for, so the last number in each
     row is a settled temperature and not a transient.
+
+    ``hold_pose`` and ``hold_s`` add a dwell to the cycle: the arm stops at that pose for that long
+    between moves, holding the payload against gravity. That is not free, which is why the parameters
+    exist - a pose held under load draws current that produces no motion and no work, and the first
+    version of this module charged nothing for it, so a pick-and-place that dwells looked cooler than
+    a move-only cycle at the same payload.
     """
     rep = dynamics.torque_along_move(q0, q1, samples=samples, payload_kg=payload_kg, limits=limits)
     limits = np.asarray(rep["limits"], dtype=float)
     ts = np.array([s["t"] for s in rep["samples"]], dtype=float)
     taus = np.array([s["torque"] for s in rep["samples"]], dtype=float)
     u2 = _u2_profile(taus, limits)
-    t_move = float(rep["duration_s"])
+    t_cycle = float(rep["duration_s"])
+    if hold_pose is not None and hold_s > 0.0:
+        # the dwell is one more segment of the cycle: the gravity torque at the held pose, constant
+        # for hold_s seconds. The payload does not help here - it is the load being held.
+        hold_tau = dynamics.gravity_torque(np.asarray(hold_pose, dtype=float), payload_kg=payload_kg)
+        hold_u2 = _u2_profile([hold_tau], limits)[0]
+        ts = np.concatenate([ts, [ts[-1] + hold_s]])
+        u2 = np.vstack([u2, hold_u2])
+        t_cycle = t_cycle + hold_s
+    t_move = t_cycle
     peak_usage = np.max(np.abs(taus), axis=0) / limits
-    rms_usage = np.sqrt(np.mean(u2, axis=0))
+    # the mean square is over the whole cycle, dwell included and weighted by its duration: with a
+    # dwell at a lower torque than the move's own RMS the cycle is cooler than the move alone, and
+    # taking the average over the move samples would miss that entirely
+    span = float(ts[-1] - ts[0])
+    mean_sq = (np.trapz(u2, ts, axis=0) / span) if span > 0 else np.mean(u2, axis=0)
+    rms_usage = np.sqrt(mean_sq)
     # the duty cycle whose mean-square torque is exactly the continuous rating
     worst_rms = float(np.max(rms_usage))
     duty_allowed = 1.0 / (worst_rms ** 2) if worst_rms > 0 else float("inf")
@@ -89,11 +109,59 @@ def move_thermal(q0, q1, samples=101, payload_kg=0.0, limits=None, duties=DUTIES
                      "crossed_at_s": [None if not np.isfinite(c) else float(c) for c in crossed],
                      "repeats_to_limit": [None if not np.isfinite(c) else float(c / period)
                                           if np.isfinite(period) else None for c in crossed]})
-    return {"duration_s": t_move, "limits": limits.tolist(),
+    return {"duration_s": t_move, "hold_s": float(hold_s), "limits": limits.tolist(),
             "peak_usage": peak_usage.tolist(), "rms_usage": rms_usage.tolist(),
             "duty_allowed": float(duty_allowed), "worst_joint": int(np.argmax(rms_usage)),
             "rows": rows, "tau_thermal_s": tau_thermal_s, "rated_rise_k": rated_rise_k,
             "max_rise_k": max_rise_k, "samples": rep["samples"]}
+
+
+#: dwell times to report, s. Zero is the move repeated back to back.
+HOLDS = (0.0, 2.0, 5.0, 10.0)
+
+
+def hold_table(q0, q1, hold_pose, holds=HOLDS, payload_kg=1.0, samples=101, limits=None,
+               tau_thermal_s=TAU_THERMAL_S, rated_rise_k=RATED_RISE_K, **kw):
+    """The same move with a dwell between repetitions: is the dwell the hot part, or the move?
+
+    Intuition says a task that stops and holds is doing more work than one that does not. It is wrong
+    whenever the held pose draws less than the move's own mean square, which is most poses at a light
+    payload: a stationary joint at 71% of its limit heats less than a move whose RMS is 84%.
+    """
+    rows = []
+    limits_arr = None
+    for hs in holds:
+        rep = move_thermal(q0, q1, samples=samples, payload_kg=payload_kg, limits=limits,
+                           tau_thermal_s=tau_thermal_s, rated_rise_k=rated_rise_k,
+                           hold_pose=hold_pose, hold_s=hs, **kw)
+        limits_arr = np.asarray(rep["limits"], dtype=float)
+        rows.append({"hold_s": hs, "duration_s": rep["duration_s"],
+                     "rms_usage": float(np.max(rep["rms_usage"])),
+                     "peak_usage": float(np.max(rep["peak_usage"])),
+                     "duty_allowed": rep["duty_allowed"],
+                     "settled_rise_k": max(rep["rows"][0]["settled_rise_k"]),
+                     "worst_joint": rep["worst_joint"] + 1})
+    hold_tau = dynamics.gravity_torque(np.asarray(hold_pose, dtype=float), payload_kg=payload_kg)
+    return {"payload_kg": payload_kg, "rows": rows,
+            "hold_usage": float(np.max(np.abs(hold_tau) / limits_arr)),
+            "tau_thermal_s": tau_thermal_s, "rated_rise_k": rated_rise_k}
+
+
+def hold_table_markdown(rep, move_text=None, hold_text=None):
+    lines = [textwrap.fill(
+        "The move %s repeated with a dwell at %s between repetitions, %.1f kg held. The move alone "
+        "is %.2f s; each row adds that much dwell to the cycle."
+        % (move_text or "", hold_text or "the held pose", rep["payload_kg"],
+           rep["rows"][0]["duration_s"] - rep["rows"][0]["hold_s"]), width=100), "",
+        "| dwell | cycle | held torque | RMS over the cycle | duty allowed | continuous settle |",
+        "| --- | --- | --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        duty = ("continuous" if r["duty_allowed"] >= 1.0
+                else "%.0f%%" % (100.0 * r["duty_allowed"]))
+        lines.append("| %.0f s | %.2f s | %.0f%% | %.0f%% | %s | %.0f K |"
+                     % (r["hold_s"], r["duration_s"], 100.0 * rep["hold_usage"],
+                        100.0 * r["rms_usage"], duty, r["settled_rise_k"]))
+    return "\n".join(lines)
 
 
 #: payloads to report, kg. The question is what the arm can hold *repeatedly*, which is not the

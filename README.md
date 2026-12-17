@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-102%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-104%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1296,6 +1296,43 @@ torque itself comes from the same assumed masses and inertias as the rest of the
 motor curve and friction terms are off unless they are asked for, so this is a thermal limit on an
 idealised arm rather than on a real one.
 
+### Whether the dwell between moves is the hot part
+
+The thermal section above charges the move and nothing else, and its own prose said a task that dwells
+under load heats more than it reports. That was a guess, and measuring it says the opposite. A dwell
+is a segment of the cycle too: the arm stops, holds the payload against gravity, and draws whatever
+torque that pose needs. `thermal --hold-table` puts that segment in and weights the mean square by
+its duration:
+
+```bash
+python3 -m armlab thermal --hold-table --payload 3.0
+```
+
+```
+The move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5 repeated with a dwell at the zero pose between
+repetitions, 3.0 kg held. The move alone is 0.47 s; each row adds that much dwell to the cycle.
+
+| dwell | cycle | held torque | RMS over the cycle | duty allowed | continuous settle |
+| --- | --- | --- | --- | --- | --- |
+| 0 s | 0.47 s | 175% | 176% | 32% | 311 K |
+| 2 s | 2.47 s | 175% | 163% | 38% | 265 K |
+| 5 s | 5.47 s | 175% | 161% | 39% | 259 K |
+| 10 s | 10.47 s | 175% | 160% | 39% | 256 K |
+```
+
+The dwell cools. At 3 kg the move alone may run 32% of the time, and adding two seconds of holding
+between repetitions takes it to 38% - because the held pose draws 175% of the limit while the move's
+own RMS is 176%, and the move spends its time above its own average. The gain saturates by about two
+seconds: a longer dwell buys 1 more point, because past that the cycle's mean square is simply the
+held torque. The same shape holds at 1 kg, where the move alone is already continuous and the dwell
+only lowers where it settles, 70 K to 58 K.
+
+What the table cannot say is that holding is always cheap. It charges one pose, held still, with no
+servo activity: a real hold has encoder noise and a drive fighting it, and a pose held further out
+costs more - the held torque column is the number to check before believing a row. It also says
+nothing about the dwell's other cost, which is time, and it holds the same assumed constants as the
+section above: 100 K rated rise, a 60 s time constant, and a torque from the same assumed masses.
+
 ### Following it with a loop
 
 Every timing number above is a plan. A plan is what the joints are asked for; what they do is the
@@ -1362,7 +1399,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 102 tests, no pytest needed
+python3 tests/test_armlab.py     # 104 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

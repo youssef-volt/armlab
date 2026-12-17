@@ -129,6 +129,20 @@ def cmd_thermal(args):
     q = args.move if args.move else [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.6, -0.5, 0.7, 0.4, -0.3, 0.5]
     q0, q1 = q[:6], q[6:]
     text = " ".join("%g" % v for v in q)
+    if args.hold_table:
+        hold = args.hold_pose if args.hold_pose is not None else [0.0] * 6
+        rep = thermal.hold_table(q0, q1, hold,
+                                 holds=tuple(args.holds) if args.holds else thermal.HOLDS,
+                                 payload_kg=args.payload if args.payload is not None else 1.0,
+                                 samples=args.samples, tau_thermal_s=args.tau_thermal,
+                                 rated_rise_k=args.rated_rise)
+        if args.json:
+            print(json.dumps(rep, indent=1))
+            return rep
+        print(thermal.hold_table_markdown(
+            rep, text, "the zero pose" if args.hold_pose is None
+            else " ".join("%g" % v for v in hold)))
+        return rep
     if args.payload is not None:
         rep = thermal.move_thermal(q0, q1, samples=args.samples, payload_kg=args.payload,
                                    tau_thermal_s=args.tau_thermal, rated_rise_k=args.rated_rise)
@@ -664,6 +678,12 @@ def main(argv=None):
                     help="payloads to report, kg")
     th.add_argument("--payload", type=float, default=None,
                     help="one payload instead of the sweep: report the duty table for it")
+    th.add_argument("--hold-table", action="store_true",
+                    help="the same move with a dwell between repetitions, which is the hot part")
+    th.add_argument("--hold-pose", type=float, nargs=6, default=None,
+                    help="the pose held between moves (default the zero pose)")
+    th.add_argument("--holds", type=float, nargs="+", default=None,
+                    help="dwell times to report, s")
     th.add_argument("--samples", type=int, default=101)
     th.add_argument("--tau-thermal", type=float, default=thermal.TAU_THERMAL_S,
                     help="winding time constant, s (assumed)")
