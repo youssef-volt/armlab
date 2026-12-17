@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-92%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -845,6 +845,35 @@ reachability count does not move at all, which is the point - a stroke that ends
 is still a stroke the arm can reach.
 
 
+### The map is one orientation
+
+Every reach number above is the tool pointing straight down. That is a slice, and the Limits have
+always said so; `reach --pitches` measures how much the sentence is worth. Same window, same solver,
+the tool pitched about the world y axis:
+
+```bash
+python3 -m armlab reach --n 21 --pitches 0 30 60 90
+```
+
+```
+| tool pitch | tool axis | reachable | of that, collision free | still reachable at 0 deg |
+| --- | --- | --- | --- | --- |
+| 0 deg | (0.00, 0.00, -1.00) | 35.5% | 31.2% | 100.0% |
+| 30 deg | (-0.50, 0.00, -0.87) | 35.9% | 31.6% | 93.9% |
+| 60 deg | (-0.87, 0.00, -0.50) | 39.0% | 34.6% | 92.7% |
+| 90 deg | (-1.00, 0.00, -0.00) | 38.5% | 35.5% | 89.0% |
+
+The same 1.50 by 1.35 m window, the same solver, the tool pitched about the world y axis.
+Straight down reaches 35.5% of the window; at 90 deg it reaches 38.5%, and 89.0% of the
+cells that were reachable facing down are still reachable. So the map is not the workspace:
+it is one slice of it, and a tool that has to arrive at an angle sees a different one.
+```
+
+Pitching the tool does not shrink the reachable set, it moves it: the window gains cells and loses
+others, and at 90 degrees 89.0% of the down-facing cells survive while the total is larger. So a
+number like "37% of the slice" is a statement about one tool orientation, and a task that has to
+arrive at an angle needs its own map rather than a discount on this one.
+
 ### Does the table need a thickness?
 
 The table is a solid block in every number above: the model treats everything below its top surface,
@@ -1009,8 +1038,10 @@ forward kinematics says.
   bound is a heuristic on how fast clearance can change, not a proof.
 - **Box limits.** Real limits are not independent boxes; they are coupled by cable routing and
   self-collision.
-- **The reachability slice is a slice.** One orientation, one plane. A different tool orientation
-  gives a different map.
+- **The reachability slice is a slice.** One orientation, one plane. `reach --pitches` measures what
+  that costs: pitching the tool 90 degrees about the y axis keeps 89.0% of the down-facing cells and
+  reaches 38.5% of the window against 35.5%, so the map moves rather than shrinks. A task that has to
+  arrive at an angle needs its own map.
 - **Timing is one machine, one run.** The closed-form figure is per solve of all eight branches; the
   numeric figure includes the line search. The ratio is what matters, not the absolute numbers.
 - **Joint zero offsets are a bias, not noise.** `armlab offsets` prices them (1.24 mm median at
@@ -1107,7 +1138,7 @@ python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
-python3 tests/test_armlab.py     # 90 tests, no pytest needed
+python3 tests/test_armlab.py     # 92 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

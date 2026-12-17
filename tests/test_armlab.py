@@ -854,6 +854,26 @@ def test_the_readme_thickness_block_is_the_commands_own_output():
     assert "```\n" + out.rstrip("\n") + "\n```" in text
 
 
+def test_pitching_the_tool_moves_the_reachable_set_rather_than_shrinking_it():
+    """The map is one orientation: 90 degrees keeps most of it and reaches more of the window."""
+    from armlab import bench
+    rep = bench.orientation_effect(nx=15, nz=9, pitches=(0.0, 90.0))
+    down, side = rep["rows"]
+    assert side["fraction"] > down["fraction"], (down, side)
+    assert 0.8 < side["overlap_with_down"] < 1.0, side["overlap_with_down"]
+    assert abs(side["tool_axis"][2]) < 0.01 and abs(side["tool_axis"][0] + 1.0) < 0.01, side["tool_axis"]
+
+
+def test_the_readme_orientation_block_is_the_commands_own_output():
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-m", "armlab", "reach", "--n", "21", "--pitches",
+                          "0", "30", "60", "90"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout
+    text = open(os.path.join(root, "README.md")).read()
+    assert "```\n" + out.rstrip("\n") + "\n```" in text
+
+
 def test_the_readme_code_fences_are_balanced():
     """An unclosed fence swallows the rest of the page, which happened once while editing a table."""
     from pathlib import Path

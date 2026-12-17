@@ -14,6 +14,9 @@ the solver is asked to get back. Nothing is compared against its own derivation.
 import json
 import time
 
+import math
+import textwrap
+
 import numpy as np
 
 from . import ik, robot as rb
@@ -150,7 +153,19 @@ def seeds(n=400, seed=0):
     return out
 
 
-def reachability(nx=61, nz=49, x_range=(-0.75, 0.75), z_range=(-0.40, 0.95), margin=0.0):
+def tool_orientation(pitch_deg=0.0):
+    """The tool frame for a given pitch about the world y axis, 0 being straight down."""
+    down = np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
+    if abs(pitch_deg) < 1e-12:
+        return down
+    t = np.radians(pitch_deg)
+    ry = np.array([[math.cos(t), 0.0, math.sin(t)], [0.0, 1.0, 0.0],
+                   [-math.sin(t), 0.0, math.cos(t)]])
+    return ry @ down
+
+
+def reachability(nx=61, nz=49, x_range=(-0.75, 0.75), z_range=(-0.40, 0.95), margin=0.0,
+                 tool_pitch_deg=0.0):
     """A vertical slice at y=0 with the tool pointing straight down, solved exactly.
 
     Reachable is the kinematic answer: some IK branch inside the joint limits. Free adds the
@@ -159,7 +174,7 @@ def reachability(nx=61, nz=49, x_range=(-0.75, 0.75), z_range=(-0.40, 0.95), mar
     map instead of being a caveat under it.
     """
     from . import collision
-    down = np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
+    down = tool_orientation(tool_pitch_deg)
     xs = np.linspace(x_range[0], x_range[1], nx)
     zs = np.linspace(z_range[0], z_range[1], nz)
     reach = np.zeros((nz, nx))
@@ -181,7 +196,10 @@ def reachability(nx=61, nz=49, x_range=(-0.75, 0.75), z_range=(-0.40, 0.95), mar
                for j in range(nz) for i in range(nx) if reach[j, i] > 0.5 and free[j, i] < 0.5]
     return {"x": xs.tolist(), "z": zs.tolist(),
             "reachable": reach.tolist(), "free": free.tolist(),
-            "orientation": "tool pointing straight down",
+            "orientation": ("tool pointing straight down" if abs(tool_pitch_deg) < 1e-12 else
+                            "tool pitched %.0f deg from straight down" % tool_pitch_deg),
+            "tool_pitch_deg": tool_pitch_deg,
+            "tool_axis": (down @ np.array([0.0, 0.0, 1.0])).round(3).tolist(),
             "floor_z": collision.FLOOR_Z, "margin_m": margin,
             "fraction": round(float(reach.mean()), 4),
             "fraction_free": round(float(free.mean()), 4),
@@ -391,6 +409,53 @@ def calibrate_compare(angles_deg=(0.1,), pose_counts=(3, 6, 12), n=200, seed=5):
                      "worst_offset_deg_point": p["worst_residual_deg"],
                      "worst_offset_deg_pose": f["worst_residual_deg"]})
     return rows
+
+
+def orientation_effect(nx=21, nz=15, pitches=(0.0, 30.0, 60.0, 90.0), margin=0.0):
+    """How much of the slice survives when the tool is not pointing straight down.
+
+    The reach map is one orientation, which the Limits have always said. This measures the sentence:
+    the same window, the same solver, the tool pitched about the world y axis, and the share of the
+    down-facing reachable set that is still reachable at each pitch.
+    """
+    rows = []
+    base = None
+    for pitch in pitches:
+        r = reachability(nx=nx, nz=nz, margin=margin, tool_pitch_deg=pitch)
+        grid = np.asarray(r["reachable"])
+        if base is None:
+            base = grid
+            overlap = 1.0
+        else:
+            overlap = float((grid * base).sum() / max(1.0, base.sum()))
+        rows.append({"pitch_deg": pitch, "fraction": r["fraction"],
+                     "fraction_free": r["fraction_free"],
+                     "reachable_cells": r["reachable_cells"],
+                     "overlap_with_down": round(overlap, 4),
+                     "tool_axis": r["tool_axis"],
+                     "orientation": r["orientation"]})
+    return {"nx": nx, "nz": nz, "margin_m": margin, "rows": rows}
+
+
+def orientation_markdown(rep):
+    lines = ["| tool pitch | tool axis | reachable | of that, collision free | still reachable "
+             "at 0 deg |", "| --- | --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        lines.append("| %.0f deg | (%.2f, %.2f, %.2f) | %.1f%% | %.1f%% | %.1f%% |"
+                     % (r["pitch_deg"], r["tool_axis"][0], r["tool_axis"][1], r["tool_axis"][2],
+                        100 * r["fraction"], 100 * r["fraction_free"],
+                        100 * r["overlap_with_down"]))
+    down = rep["rows"][0]
+    other = rep["rows"][-1]
+    lines.append("")
+    lines.append(textwrap.fill(
+        "The same %.2f by %.2f m window, the same solver, the tool pitched about the world y axis. "
+        "Straight down reaches %.1f%% of the window; at %.0f deg it reaches %.1f%%, and %.1f%% of the "
+        "cells that were reachable facing down are still reachable. So the map is not the workspace: "
+        "it is one slice of it, and a tool that has to arrive at an angle sees a different one."
+        % (max(0.0, 1.5), max(0.0, 1.35), 100 * down["fraction"], other["pitch_deg"],
+           100 * other["fraction"], 100 * other["overlap_with_down"]), width=92))
+    return "\n".join(lines)
 
 
 def timing(n=300, seed=3):

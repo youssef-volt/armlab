@@ -466,6 +466,11 @@ def cmd_bench(args):
 
 
 def cmd_reach(args):
+    if args.pitches:
+        rep = bench.orientation_effect(nx=args.n, nz=max(11, args.n // 2),
+                                       pitches=tuple(args.pitches), margin=args.margin)
+        print(bench.orientation_markdown(rep))
+        return rep
     r = bench.reachability(nx=args.n, nz=max(11, args.n // 2), margin=args.margin)
     print("reachable fraction of the %.2f x %.2f m slice: %.1f%%" % (
         max(r["x"]) - min(r["x"]), max(r["z"]) - min(r["z"]), 100 * r["fraction"]))
@@ -661,6 +666,8 @@ def main(argv=None):
     r = sub.add_parser("reach", help="how much of a vertical slice is reachable and collision free")
     r.add_argument("--n", type=int, default=41)
     r.add_argument("--margin", type=float, default=0.0, help="required clearance, m")
+    r.add_argument("--pitches", type=float, nargs="+",
+                   help="tool pitches about the world y axis to compare, degrees; 0 is straight down")
     r.set_defaults(func=cmd_reach)
 
     args = p.parse_args(argv)
