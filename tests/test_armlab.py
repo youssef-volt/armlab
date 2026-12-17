@@ -1346,6 +1346,29 @@ def test_the_park_search_drops_the_poses_the_arm_cannot_stand_in():
         loose["best"]["max_usage"], rep["best"]["max_usage"])
 
 
+def test_the_manipulability_floor_already_keeps_the_wrist_out_of_its_singularity():
+    """The section's claim: the wrist-singular poses are in the sample and the floor removes them all."""
+    from armlab import thermal
+    rep = thermal.park_search(payload_kg=3.0)
+    assert rep["n_wrist_short_all"] > 0, "the sample must contain wrist-singular poses"
+    assert rep["n_wrist_short"] == 0, rep["n_wrist_short"]
+    assert rep["best"]["wrist_clear"] > 1.0, rep["best"]["wrist_clear"]
+    assert rep["zero"]["wrist_clear"] == 0.0, "the zero pose is on the singularity"
+    loose = thermal.park_search(payload_kg=3.0, min_manip_frac=0.0)
+    assert loose["n_wrist_short"] > 0, "without the floor they survive, which is what the floor is for"
+
+
+def test_the_readme_park_table_reports_the_wrist_clearance():
+    import subprocess
+    import sys as _sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([_sys.executable, "-m", "armlab", "thermal", "--park", "--payload", "3.0"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout.rstrip("\n")
+    readme = open(os.path.join(root, "README.md")).read()
+    assert out in readme, "the park table in the README is not what the command prints"
+    assert "wrist from singular" in out
+
+
 def test_the_park_search_credits_friction_and_still_says_what_the_motor_sees():
     """The section's claim: friction carries its share first, and both numbers are on the row."""
     rep = thermal.park_search(payload_kg=3.0, friction_frac=0.12)

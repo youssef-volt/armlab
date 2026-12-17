@@ -120,6 +120,11 @@ def move_thermal(q0, q1, samples=101, payload_kg=0.0, limits=None, duties=DUTIES
 PARK_SAMPLES = 4000
 
 
+#: how close to the wrist singularity counts as on it, rad. Assumed: 0.2 rad is 11 degrees of wrist
+#: pitch, which is a pose a cell can hold and a controller would rather not command.
+WRIST_CLEAR_RAD = 0.2
+
+
 def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05,
                 check_collision=True, min_manip_frac=0.25, friction_frac=0.0):
     """Where to leave the arm standing, if the winding's heat is what you are saving.
@@ -167,6 +172,7 @@ def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05
     # a park pose also has to be a pose the arm can start a move from, so the sample is cut to those
     # with at least this fraction of the best manipulability found. The fraction is a choice; what it
     # costs is reported beside it.
+    n_wrist_all = sum(1 for e in scored if abs(float(e[2][4])) < WRIST_CLEAR_RAD)
     best_manip = max(e[3] for e in scored)
     n_manip = sum(1 for e in scored if e[3] >= min_manip_frac * best_manip)
     scored = [e for e in scored if e[3] >= min_manip_frac * best_manip]
@@ -180,11 +186,19 @@ def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05
     def pack(entry, tag):
         u, j, q, manip, u_raw = entry
         return {"tag": tag, "pose": q, "max_usage": u, "worst_joint": j + 1, "manip": manip,
+                # |q5| is the distance to the wrist singularity, where axes 4 and 6 line up: at that
+                # pose the wrist can hold a load but cannot move the tool sideways at all, so a park
+                # there is cheap and useless. The manipulability column already collapses there, but
+                # it collapses for the whole arm, so this says which of the two is responsible.
+                "wrist_clear": abs(float(q[4])),
                 "max_usage_raw": u_raw,
                 "duty_allowed": 1.0 / (u ** 2) if u > 0 else float("inf"),
                 "duty_allowed_raw": 1.0 / (u_raw ** 2) if u_raw > 0 else float("inf")}
 
+    n_wrist = sum(1 for e in scored if abs(float(e[2][4])) < WRIST_CLEAR_RAD)
     return {"payload_kg": payload_kg, "samples": n, "n_free": n_free,
+            "n_wrist_short": n_wrist, "n_wrist_short_all": n_wrist_all,
+            "wrist_clear_rad": WRIST_CLEAR_RAD,
             "checked_collision": bool(check_collision), "seed": seed,
             "best": pack(scored[0], "least heat"), "worst": pack(scored[-1], "most heat"),
             "n_manip": n_manip, "min_manip_frac": min_manip_frac, "best_manip": best_manip,
@@ -193,6 +207,7 @@ def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05
                      "max_usage": max(zero_usage - friction_frac, 0.0),
                      "max_usage_raw": zero_usage,
                      "worst_joint": int(np.argmax(np.abs(zero) / limits)) + 1, "manip": zero_manip,
+                     "wrist_clear": 0.0,
                      "duty_allowed": (1.0 / ((zero_usage - friction_frac) ** 2)
                                       if zero_usage > friction_frac else float("inf")),
                      "duty_allowed_raw": (1.0 / (zero_usage ** 2) if zero_usage > 0
@@ -208,28 +223,34 @@ def park_markdown(rep):
         "Where to leave the arm standing, %.1f kg held: %d poses sampled inside the joint limits, "
         "%d collision free, %d of those with at least %.0f%% of the best manipulability in the "
         "sample, scored by the largest gravity torque as a fraction of its joint's limit. A pose the "
-        "arm cannot stand in, or cannot start a move from, is not a park pose.%s"
+        "arm cannot stand in, or cannot start a move from, is not a park pose. %d of the collision-free "
+        "samples sit within %.1f rad of the wrist singularity, where the tool cannot move sideways at "
+        "all, and %d of them survive the floor.%s"
         % (rep["payload_kg"], rep["samples"], rep["n_free"], rep["n_manip"],
-           100.0 * rep["min_manip_frac"],
+           100.0 * rep["min_manip_frac"], rep["n_wrist_short_all"], rep["wrist_clear_rad"],
+           rep["n_wrist_short"],
            "" if fric <= 0.0 else
            " Joint friction worth %.0f%% of each limit carries its share of that torque first, "
            "which is the second number in each row." % (100.0 * fric)), width=100), ""]
     if fric > 0.0:
         lines += ["| pose | held torque, with friction | without | worst joint | manipulability "
-                  "| duty allowed there |", "| --- | --- | --- | --- | --- | --- |"]
+                  "| wrist from singular | duty allowed there |",
+                  "| --- | --- | --- | --- | --- | --- | --- |"]
     else:
-        lines += ["| pose | held torque | worst joint | manipulability | duty allowed there |",
-                  "| --- | --- | --- | --- | --- |"]
+        lines += ["| pose | held torque | worst joint | manipulability | wrist from singular "
+                  "| duty allowed there |",
+                  "| --- | --- | --- | --- | --- | --- |"]
     for key in ("best", "zero", "worst"):
         r = rep[key]
         if fric > 0.0:
-            lines.append("| %s | %.0f%% | %.0f%% | %d | %.4f | %s |"
+            lines.append("| %s | %.0f%% | %.0f%% | %d | %.4f | %.2f rad | %s |"
                          % (r["tag"], 100.0 * r["max_usage"], 100.0 * r["max_usage_raw"],
-                            r["worst_joint"], r["manip"], duty(r["duty_allowed"])))
-        else:
-            lines.append("| %s | %.0f%% | %d | %.4f | %s |"
-                         % (r["tag"], 100.0 * r["max_usage"], r["worst_joint"], r["manip"],
+                            r["worst_joint"], r["manip"], r["wrist_clear"],
                             duty(r["duty_allowed"])))
+        else:
+            lines.append("| %s | %.0f%% | %d | %.4f | %.2f rad | %s |"
+                         % (r["tag"], 100.0 * r["max_usage"], r["worst_joint"], r["manip"],
+                            r["wrist_clear"], duty(r["duty_allowed"])))
     lines += ["", "Least heat at q = [%s]," % ", ".join("%.2f" % v for v in rep["best"]["pose"]),
               "most at q = [%s]." % ", ".join("%.2f" % v for v in rep["worst"]["pose"])]
     return "\n".join(lines)
