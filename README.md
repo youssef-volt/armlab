@@ -1378,8 +1378,7 @@ move from is not a park pose either.
 
 What the table cannot say is that the best pose is a pose a task can use. It scores gravity torque,
 self-collision and manipulability and nothing else: not whether the tool is pointing somewhere useful,
-not whether the pose is reachable from where the part is, and not whether the wrist can get there
-without unwinding. The quarter-of-the-best floor is a choice this repository made, not a standard, and
+not whether the pose is reachable from where the part is. The quarter-of-the-best floor is a choice this repository made, not a standard, and
 a stricter floor costs more. It is also one sample of 4000 from a uniform draw inside the limits: the
 true minimum is lower than the number printed, and a different seed finds a different pose with about
 the same score.
