@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-87%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-90%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -844,6 +844,42 @@ can move in, and it does it in the collision column rather than by making anythi
 reachability count does not move at all, which is the point - a stroke that ends up inside the table
 is still a stroke the arm can reach.
 
+
+### Does the table need a thickness?
+
+The table is a solid block in every number above: the model treats everything below its top surface,
+inside its footprint, as occupied. A real bench is a slab, and the arm could in principle reach under
+it. `collide --thickness-sweep` puts a thickness under the top surface and runs the same pose sweep
+against both worlds, over a range of bench sizes:
+
+```bash
+python3 -m armlab collide --thickness-sweep
+```
+
+```
+| bench half | solid table | 20 mm slab | poses freed |
+| --- | --- | --- | --- |
+| 0.15 m | 1071 (53.5%) | 1073 (53.6%) | 2 |
+| 0.20 m | 1030 (51.5%) | 1030 (51.5%) | 0 |
+| 0.25 m | 989 (49.5%) | 989 (49.5%) | 0 |
+| 0.30 m | 966 (48.3%) | 966 (48.3%) | 0 |
+| 0.45 m | 946 (47.3%) | 946 (47.3%) | 0 |
+
+A table with a thickness under its top surface, against the solid block every earlier number
+was computed with. The slab frees 2 poses over the whole range of bench sizes, and its best
+case is 2 of 2000 at a 0.15 m half extent. The arm cannot get under a bench whose top is
+below its base: a link that reaches below the top surface is either outside the footprint or
+passing through the slab, and coming in from outside and back under needs more reach than
+this arm has. So the half-space model was not costing anything here, and the caveat in the
+Limits can say that with a number instead of a maybe.
+```
+
+The slab frees two poses out of 2000, and only at the smallest bench. The arm cannot get under a
+bench whose top is below its base: a link that reaches below the top surface is either outside the
+footprint or passing through the slab, and going out and back under needs more reach than this arm
+has. So the half-space model was not costing anything, and that is now a measurement rather than a
+caveat.
+
 ## What a move costs
 
 Holding still is half the question. The other half is what the motors pay while the arm moves, and
@@ -955,7 +991,10 @@ forward kinematics says.
   its centre of mass, and the two wrist bodies are lumps. Nothing was measured.
 - **Collision is capsules and one plane.** Link radii are assumed, the world is a single floor at
   the pedestal height, plus a table slab if you ask for one (`--table-half`, `--table-top`), and
-  nothing else: no fixtures, no cable, and the slab has no thickness below its top surface. A table
+  nothing else: no fixtures and no cable. The slab is solid below its top surface unless you give it a
+  thickness (`collide --table-thickness`), and the difference is measured: a 20 mm slab frees two
+  poses out of 2000 over bench half extents from 0.15 m to 0.45 m, because this arm cannot reach under
+  a bench it is bolted through. A table
   costs a quarter to a third of the poses the floor-only model calls clear (75.5% to 48.1% at a
   0.45 m half extent), so the single-plane numbers are answers about an arm in an empty room. The reach map
   shades the cells the capsules cannot occupy, so the 9.3% is only as good as those radii, and
@@ -1068,7 +1107,7 @@ python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
-python3 tests/test_armlab.py     # 87 tests, no pytest needed
+python3 tests/test_armlab.py     # 90 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

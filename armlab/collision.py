@@ -14,6 +14,7 @@ the one number that decides how much of the reachable set survives, so the READM
 both ways.
 """
 import math
+import textwrap
 from itertools import combinations
 from typing import Iterable
 
@@ -78,7 +79,9 @@ def table_clearance(q, table, radii=None, samples: int = 41) -> float:
     than solved in closed form, so it is an upper bound on the true clearance - a sampled point can
     only make the gap look larger - and the sample count is stated in the result.
     """
-    half_xy, top_z = table
+    half_xy, top_z = table[0], table[1]
+    thickness = table[2] if len(table) > 2 else None
+    bottom_z = None if thickness is None else top_z - thickness
     radii = RADII if radii is None else np.asarray(radii, dtype=float)
     segs = segments(q)
     best = math.inf
@@ -86,10 +89,14 @@ def table_clearance(q, table, radii=None, samples: int = 41) -> float:
         for k in range(samples):
             t = k / (samples - 1.0)
             pt = a + (b - a) * t
-            # distance from a point to the box [-half, half] x [-half, half] x (-inf, top]
+            # distance from a point to the box [-half, half] x [-half, half] x (-inf, top], or to
+            # the slab [bottom, top] when the table has a thickness under its top surface
             dx = max(abs(pt[0]) - half_xy, 0.0)
             dy = max(abs(pt[1]) - half_xy, 0.0)
-            dz = max(pt[2] - top_z, 0.0)
+            if bottom_z is None:
+                dz = max(pt[2] - top_z, 0.0)
+            else:
+                dz = max(bottom_z - pt[2], pt[2] - top_z, 0.0)
             d = math.sqrt(dx * dx + dy * dy + dz * dz) - radii[i]
             best = min(best, d)
     return float(best)
@@ -146,7 +153,56 @@ def sweep(n: int = 2000, seed: int = 0, radii=None, margin: float = 0.05,
             tightest, worst_pair = gap, name
     return {"poses": n, "free": ok, "rate": ok / n, "margin_m": margin,
             "tightest_m": tightest, "tightest_pair": worst_pair,
-            "table": None if table is None else {"half_xy_m": table[0], "top_z_m": table[1]}}
+            "table": None if table is None else {
+                "half_xy_m": table[0], "top_z_m": table[1],
+                "thickness_m": (table[2] if len(table) > 2 else None)}}
+
+
+def table_thickness_effect(n=800, seed=0, radii=None, margin=0.05, top_z=-0.05,
+                           thickness=0.02, halves=(0.15, 0.20, 0.25, 0.30, 0.45)):
+    """How much of what a solid table blocks is the space underneath it.
+
+    A table is a slab, not a half-space: an arm can reach below the top surface and still be under
+    the bench. This runs the same pose sweep against a solid table and against a slab of the given
+    thickness, over a range of bench sizes, and reports the poses the slab leaves clear that the
+    solid block does not.
+    """
+    rows = []
+    for half_xy in halves:
+        solid = sweep(n=n, seed=seed, radii=radii, margin=margin, table=(half_xy, top_z))
+        slab = sweep(n=n, seed=seed, radii=radii, margin=margin,
+                     table=(half_xy, top_z, thickness))
+        rows.append({"half_xy_m": half_xy,
+                     "solid_free": solid["free"], "solid_rate": solid["rate"],
+                     "slab_free": slab["free"], "slab_rate": slab["rate"],
+                     "freed": slab["free"] - solid["free"],
+                     "slab_tightest_m": slab["tightest_m"],
+                     "slab_tightest_pair": slab["tightest_pair"]})
+    return {"poses": n, "margin_m": margin, "top_z_m": top_z, "thickness_m": thickness, "rows": rows}
+
+
+def table_thickness_markdown(rep):
+    lines = ["| bench half | solid table | %.0f mm slab | poses freed |"
+             % (1000 * rep["thickness_m"]),
+             "| --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        lines.append("| %.2f m | %d (%.1f%%) | %d (%.1f%%) | %d |"
+                     % (r["half_xy_m"], r["solid_free"], 100 * r["solid_rate"],
+                        r["slab_free"], 100 * r["slab_rate"], r["freed"]))
+    total = sum(r["freed"] for r in rep["rows"])
+    worst = max(rep["rows"], key=lambda r: r["freed"])
+    lines.append("")
+    lines.append(textwrap.fill(
+        "A table with a thickness under its top surface, against the solid block every earlier number "
+        "was computed with. The slab frees %d pose%s over the whole range of bench sizes, and its "
+        "best case is %d of %d at a %.2f m half extent. The arm cannot get under a bench whose top is "
+        "below its base: a link that reaches below the top surface is either outside the footprint or "
+        "passing through the slab, and coming in from outside and back under needs more reach than "
+        "this arm has. So the half-space model was not costing anything here, and the caveat in the "
+        "Limits can say that with a number instead of a maybe."
+        % (total, "" if total == 1 else "s", worst["freed"], rep["poses"], worst["half_xy_m"]),
+        width=92))
+    return "\n".join(lines)
 
 
 def to_markdown(q, radii=None) -> str:

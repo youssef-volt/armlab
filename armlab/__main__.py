@@ -283,6 +283,15 @@ def cmd_sweep(args):
 
 def cmd_collide(args):
     """Clearances for one pose, or how much of the reachable set survives collision checking."""
+    if args.thickness_sweep:
+        rep = collision.table_thickness_effect(n=args.poses, margin=args.margin,
+                                               top_z=args.table_top,
+                                               thickness=args.table_thickness)
+        if args.json:
+            print(json.dumps(rep, indent=1))
+            return rep
+        print(collision.table_thickness_markdown(rep))
+        return rep
     table = (args.table_half, args.table_top) if args.table_half else None
     if args.sweep:
         r = collision.sweep(n=args.poses, radii=collision.RADII * args.radius_scale,
@@ -600,6 +609,11 @@ def main(argv=None):
                     help="half extent of a table slab centred on the base, m; 0 means no table")
     co.add_argument("--table-top", type=float, default=-0.05,
                     help="height of the table's top surface, m, below the base joint")
+    co.add_argument("--table-thickness", type=float, default=0.02,
+                    help="thickness of the table under its top surface, m (0 = a solid block, "
+                         "which is the half-space every earlier number used)")
+    co.add_argument("--thickness-sweep", action="store_true",
+                    help="compare a solid table against a slab with a thickness, over bench sizes")
     co.add_argument("--json", action="store_true")
     co.set_defaults(func=cmd_collide)
     u = sub.add_parser("urdf", help="the arm as a URDF, for another tool to load")

@@ -828,6 +828,32 @@ def test_the_readme_pose_calibration_block_is_the_commands_own_output():
     assert "```\n" + out.rstrip("\n") + "\n```" in text
 
 
+def test_a_table_thickness_frees_almost_nothing_under_this_arm():
+    """The arm is bolted through the bench, so the space under it is out of reach."""
+    from armlab import collision
+    rep = collision.table_thickness_effect(n=200, halves=(0.15, 0.45))
+    small, big = rep["rows"]
+    assert big["freed"] == 0, big
+    assert small["freed"] <= 2, small
+    assert small["slab_rate"] - small["solid_rate"] < 0.02, small
+
+
+def test_a_solid_table_and_a_slab_agree_at_the_bench_this_arm_cannot_reach_under():
+    from armlab import collision
+    rep = collision.table_thickness_effect(n=200, halves=(0.30,))
+    row = rep["rows"][0]
+    assert row["solid_free"] == row["slab_free"], row
+
+
+def test_the_readme_thickness_block_is_the_commands_own_output():
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-m", "armlab", "collide", "--thickness-sweep"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout
+    text = open(os.path.join(root, "README.md")).read()
+    assert "```\n" + out.rstrip("\n") + "\n```" in text
+
+
 def test_the_readme_code_fences_are_balanced():
     """An unclosed fence swallows the rest of the page, which happened once while editing a table."""
     from pathlib import Path
