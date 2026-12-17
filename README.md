@@ -1091,10 +1091,11 @@ the tight end the profile is slow enough to be triangular, so the speed limit is
 reached: 1.708 against a limit of 3.333.
 ```
 
-The trapezoid is 0.467 s; the S-curve at 320 rad/s3 is 13% slower and at 40 rad/s3 it is two and a
-half times slower, because a tight jerk limit cannot reach the speed limit on a move this short. The
-cost does not vanish as the jerk limit rises - the acceleration ramp is still paid for - so a timing
-table that quotes the trapezoid is quoting a floor, the same way the flat torque limit is a floor.
+Nothing above moved: every other timing number in this README is still the trapezoid, because the
+jerk limit is a drive setting this package has no data for. What the table says is how much of those
+numbers is a floor rather than an estimate - a servo with a tight jerk limit on a short move can take
+twice the time, and the torque section's flat-limit caveat is the same kind of caveat from the other
+side.
 
 ### What a real motor curve costs the same move
 
