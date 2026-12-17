@@ -1340,9 +1340,21 @@ def test_the_park_search_drops_the_poses_the_arm_cannot_stand_in():
     rep = thermal.park_search(payload_kg=3.0)
     assert rep["checked_collision"] and 0 < rep["n_free"] < rep["samples"], rep["n_free"]
     assert collision.free(rep["best"]["pose"], margin=0.02), "the best park pose is in collision"
-    loose = thermal.park_search(payload_kg=3.0, check_collision=False)
+    # with both filters off, the cheapest pose in the whole sample is the one neither filter allows
+    loose = thermal.park_search(payload_kg=3.0, check_collision=False, min_manip_frac=0.0)
     assert loose["best"]["max_usage"] < rep["best"]["max_usage"], (
         loose["best"]["max_usage"], rep["best"]["max_usage"])
+
+
+def test_the_zero_pose_is_a_singularity_and_the_park_search_says_so():
+    # the pose every example in this README starts from has zero manipulability, so a park search that
+    # ignores it is recommending a singularity
+    from armlab import robot as rb
+    rep = thermal.park_search(payload_kg=3.0)
+    assert rb.manipulability(np.zeros(6)) == 0.0
+    assert rep["zero"]["manip"] == 0.0
+    assert rep["best"]["manip"] >= rep["min_manip_frac"] * rep["best_manip"]
+    assert rep["n_manip"] < rep["n_free"], (rep["n_manip"], rep["n_free"])
 
 
 if __name__ == "__main__":

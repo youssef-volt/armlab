@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-107%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-108%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1345,39 +1345,42 @@ python3 -m armlab thermal --park --payload 3.0
 ```
 
 ```
-Where to leave the arm standing, 3.0 kg held: 4000 poses sampled inside the joint limits, 3267 of
-them collision free, scored by the largest gravity torque as a fraction of its joint's limit. A pose
-the arm cannot stand in is not a park pose, so the poses in collision are dropped before anything is
-scored.
+Where to leave the arm standing, 3.0 kg held: 4000 poses sampled inside the joint limits, 3267
+collision free, 1636 of those with at least 25% of the best manipulability in the sample, scored by
+the largest gravity torque as a fraction of its joint's limit. A pose the arm cannot stand in, or
+cannot start a move from, is not a park pose.
 
-| pose | held torque | worst joint | duty allowed there |
-| --- | --- | --- | --- |
-| least heat | 31% | 2 | continuous |
-| zero pose | 175% | 2 | 33% |
-| most heat | 203% | 5 | 24% |
+| pose | held torque | worst joint | manipulability | duty allowed there |
+| --- | --- | --- | --- | --- |
+| least heat | 52% | 5 | 0.0086 | continuous |
+| zero pose | 175% | 2 | 0.0000 | 33% |
+| most heat | 203% | 5 | 0.0183 | 24% |
 
-Least heat at q = [-0.76, -1.15, -0.53, 0.11, -1.37, -2.56],
+Least heat at q = [2.30, 1.30, -2.47, 0.05, -1.71, 0.37],
 most at q = [-0.36, -0.44, 0.46, 1.19, 1.57, 0.57].
 ```
 
-At 3 kg the difference is a factor of nearly six: the zero pose holds the payload at 175% of the
-shoulder's limit and could only run a third of the time, while the best of the sampled poses holds it
-at 31% and is continuous. The zero pose is the arm straight out in front, which is the worst place to
-leave a loaded arm and the default every `q = [0, 0, 0, 0, 0, 0]` in this README starts from. At 1 kg
-everything is continuous and the spread is smaller, so this is a question about payloads near the
-limit and not about light ones.
+At 3 kg the difference is still a factor of more than three: the zero pose holds the payload at 175%
+of the shoulder's limit and could only run a third of the time, while the best of the sampled poses
+holds it at 52% and is continuous. The zero pose is the arm straight out in front, which is the worst
+place to leave a loaded arm and the default every `q = [0, 0, 0, 0, 0, 0]` in this README starts
+from - and its manipulability is exactly zero, so it is a singularity as well as a bad park.
 
-The collision check matters to that number, and the first version of this section did without it: of
-the 4000 sampled poses, 733 put the arm through itself or through the floor, and the cheapest pose in
-the whole sample was one of them - a pose folded through the base that no cell could use. Filtering
-first costs the answer 5 points, 26% to 31%, and is the difference between a pose and a pose the arm
-can stand in.
+Two filters got the answer to that number, and each one showed the previous answer was about a pose
+the arm could not use. The collision check came first: 733 of the 4000 sampled poses put the arm
+through itself or through the floor, and the cheapest pose in the unfiltered sample was one of them,
+so filtering cost the answer 5 points, 26% to 31%. Then the manipulability floor: of the 3267
+collision-free poses, 1636 have at least a quarter of the best manipulability in the sample, and
+restricting to those costs another 21 points, 31% to 52%. A pose the arm can hold but cannot start a
+move from is not a park pose either.
 
-What the table cannot say is that the best pose is a pose you can use. It scores gravity torque and
-self-collision and nothing else: not whether the tool is pointing somewhere useful, not whether the
-pose is reachable from where the part is, and not whether the wrist is near a singularity. It is also
-one sample of 4000 from a uniform draw inside the limits: the true minimum is lower than the number
-printed, and a different seed finds a different pose with about the same score.
+What the table cannot say is that the best pose is a pose a task can use. It scores gravity torque,
+self-collision and manipulability and nothing else: not whether the tool is pointing somewhere useful,
+not whether the pose is reachable from where the part is, and not whether the wrist can get there
+without unwinding. The quarter-of-the-best floor is a choice this repository made, not a standard, and
+a stricter floor costs more. It is also one sample of 4000 from a uniform draw inside the limits: the
+true minimum is lower than the number printed, and a different seed finds a different pose with about
+the same score.
 
 ### Following it with a loop
 
@@ -1445,7 +1448,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 107 tests, no pytest needed
+python3 tests/test_armlab.py     # 108 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
