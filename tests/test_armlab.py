@@ -1346,6 +1346,30 @@ def test_the_park_search_drops_the_poses_the_arm_cannot_stand_in():
         loose["best"]["max_usage"], rep["best"]["max_usage"])
 
 
+def test_the_cheap_park_is_not_expensive_to_leave():
+    """The section's claim: the travel to a task pose is dominated by the task, not by the park."""
+    from armlab import thermal
+    rep = thermal.park_search(payload_kg=3.0)
+    best = thermal.park_travel(rep["best"]["pose"], [0.35, 0.10, 0.15])
+    zero = thermal.park_travel([0.0] * 6, [0.35, 0.10, 0.15])
+    assert best["reachable"] and zero["reachable"]
+    assert best["travel_rad"] <= zero["travel_rad"], (best["travel_rad"], zero["travel_rad"])
+    assert zero["travel_rad"] - best["travel_rad"] < 0.5, "the park pose must not be what dominates"
+    far = thermal.park_travel(rep["best"]["pose"], [0.45, 0.0, 0.10])
+    assert not far["reachable"], "a pose outside the workspace is not reachable from any park"
+
+
+def test_the_readme_park_task_block_is_the_commands_own_output():
+    import subprocess
+    import sys as _sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([_sys.executable, "-m", "armlab", "thermal", "--park", "--payload", "3.0",
+                          "--task", "0.35", "0.10", "0.15"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout.rstrip("\n")
+    readme = open(os.path.join(root, "README.md")).read()
+    assert out in readme, "the park task block in the README is not what the command prints"
+
+
 def test_the_manipulability_floor_already_keeps_the_wrist_out_of_its_singularity():
     """The section's claim: the wrist-singular poses are in the sample and the floor removes them all."""
     from armlab import thermal

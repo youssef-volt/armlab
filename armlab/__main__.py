@@ -132,10 +132,21 @@ def cmd_thermal(args):
     if args.park:
         rep = thermal.park_search(payload_kg=args.payload if args.payload is not None else 1.0,
                                   friction_frac=args.friction if args.friction > 0.0 else 0.0)
+        if args.task:
+            # the criterion the park table leaves out: a cheap park still has to be left
+            rep["travel"] = {
+                "task_xyz": list(args.task),
+                "best": thermal.park_travel(rep["best"]["pose"], args.task),
+                "zero": thermal.park_travel([0.0] * 6, args.task),
+            }
         if args.json:
             print(json.dumps(rep, indent=1))
             return rep
         print(thermal.park_markdown(rep))
+        if rep.get("travel"):
+            t = rep["travel"]
+            print("")
+            print(thermal.park_travel_markdown(t))
         return rep
     if args.hold_table:
         hold = args.hold_pose if args.hold_pose is not None else [0.0] * 6
@@ -686,6 +697,9 @@ def main(argv=None):
                     help="payloads to report, kg")
     th.add_argument("--payload", type=float, default=None,
                     help="one payload instead of the sweep: report the duty table for it")
+    th.add_argument("--task", type=float, nargs=3, default=None, metavar="X",
+                    help="with --park: also report the joint travel from the best park pose, and from "
+                         "the zero pose, to a task pose with the tool pointing down at X Y Z")
     th.add_argument("--friction", type=float, default=0.0,
                     help="Coulomb friction in the joints as a fraction of each joint's limit "
                          "(assumed), for --park: while the arm is still every joint's friction is "

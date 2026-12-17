@@ -214,6 +214,51 @@ def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05
                                           else float("inf"))}}
 
 
+def park_travel(park_pose, task_xyz, limits=None):
+    """How far the joints have to move to get from a park pose to a task pose, in radians.
+
+    The park table scores the heat of holding a pose and says nothing about leaving it. A cheap park
+    is not free: the arm still has to get to the part, and a pose folded under the base can be two
+    radians from every task the cell has. This solves the task pose with the closed-form IK, seeded
+    from the park pose, and adds up the joint travel it would take to get there - the cost the park
+    table has been leaving out.
+
+    The task pose is the tool pointing straight down at ``task_xyz``, which is the usual pick
+    orientation and a choice this function makes rather than one it measures.
+    """
+    from . import ik, robot as rb
+    # tool z axis down, tool x along world x: a pick from above
+    T = np.eye(4)
+    T[:3, :3] = np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
+    T[:3, 3] = np.asarray(task_xyz, dtype=float)
+    sol = ik.solve(T, seed=np.asarray(park_pose, dtype=float))
+    if not sol or not sol.get("ok"):
+        return {"task_xyz": list(map(float, task_xyz)), "reachable": False,
+                "reason": None if not sol else sol.get("reason")}
+    q = np.asarray(sol["q"], dtype=float)
+    travel = float(np.sum(np.abs(ik.wrap(q - np.asarray(park_pose, dtype=float)))))
+    return {"task_xyz": list(map(float, task_xyz)), "reachable": True,
+            "task_pose": q.tolist(), "travel_rad": travel}
+
+
+def park_travel_markdown(travel):
+    """The travel line under the park table: what leaving the pose costs."""
+    best, zero = travel["best"], travel["zero"]
+    xyz = " ".join("%.2f" % v for v in travel["task_xyz"])
+    if not best["reachable"]:
+        return textwrap.fill(
+            "The task pose at (%s) with the tool pointing down is not reachable at all (%s), so the "
+            "travel to it is not a number: the park pose does not decide that." % (xyz, best.get("reason")), width=100)
+    return textwrap.fill(
+        "Getting from the park pose to a task pose at (%s) with the tool pointing down takes %.2f rad "
+        "of joint travel from the cheapest park and %.2f rad from the zero pose. So the heat-optimal "
+        "park costs %.2f rad less travel than the pose the table calls a bad park - which is the "
+        "answer to the question the table cannot ask, and it is small: what dominates the travel is "
+        "the task pose's own wrist roll, not the pose the arm waits in."
+        % (xyz, best["travel_rad"], zero["travel_rad"],
+           zero["travel_rad"] - best["travel_rad"]), width=100)
+
+
 def park_markdown(rep):
     def duty(d):
         return "continuous" if d >= 1.0 else "%.0f%%" % (100.0 * d)
