@@ -6,7 +6,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from armlab import pathsweep, bench, collision, control, dynamics, ik, path, robot as rb, timing
+from armlab import pathsweep, bench, collision, control, dynamics, ik, path, robot as rb, thermal, timing
 
 
 def test_fk_agrees_with_screw_form():
@@ -1267,6 +1267,31 @@ def test_the_readme_carries_the_gearbox_table_verbatim():
         eff = json.load(fh)
     text = open(os.path.join(root, "README.md")).read()
     assert dynamics.gearbox_markdown(eff) in text
+
+
+def test_the_readme_thermal_block_is_the_commands_own_output():
+    rep = thermal.payload_table([0.0] * 6, [0.6, -0.5, 0.7, 0.4, -0.3, 0.5])
+    text = thermal.payload_table_markdown(rep, "0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5")
+    readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "README.md")).read()
+    assert text in readme, "the thermal block in the README is not what the code prints"
+
+
+def test_the_settled_rise_follows_the_mean_square_and_not_the_peak():
+    # the claim the module rests on: what a winding settles at depends on the mean square of the
+    # torque, so a move whose peak is well above its RMS can still be repeated continuously
+    rep = thermal.move_thermal([0.0] * 6, [0.6, -0.5, 0.7, 0.4, -0.3, 0.5])
+    row = rep["rows"][0]
+    for j, (rise, rms) in enumerate(zip(row["settled_rise_k"], rep["rms_usage"])):
+        assert abs(rise - rms ** 2 * rep["rated_rise_k"]) < 0.5, (j, rise, rms)
+    assert max(rep["peak_usage"]) > 1.1 * max(rep["rms_usage"])
+
+
+def test_the_flat_limit_refuses_a_move_the_winding_allows():
+    rep = thermal.payload_table([0.0] * 6, [0.6, -0.5, 0.7, 0.4, -0.3, 0.5], payloads=(1.0,))
+    row = rep["rows"][0]
+    assert not row["peak_fits"], "the flat limit is supposed to refuse this payload"
+    assert row["duty_allowed"] >= 1.0, "and the winding is supposed to allow it continuously"
 
 
 if __name__ == "__main__":

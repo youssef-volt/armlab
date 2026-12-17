@@ -7,6 +7,7 @@ import textwrap
 
 import numpy as np
 
+from . import thermal
 from . import (bench, collision, dynamics, ik, pathsweep, path as path_mod, robot as rb,
                timing, urdf as urdf_mod)
 
@@ -121,6 +122,29 @@ def cmd_timing(args):
                       % (100.0 * args.friction, 100.0 * args.friction_viscous, ts["scale"],
                          ts["duration_s"], plain["scale"], plain["duration_s"]))
     return r
+
+
+def cmd_thermal(args):
+    """What the flat joint limit does not say: how often the move can be repeated."""
+    q = args.move if args.move else [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.6, -0.5, 0.7, 0.4, -0.3, 0.5]
+    q0, q1 = q[:6], q[6:]
+    text = " ".join("%g" % v for v in q)
+    if args.payload is not None:
+        rep = thermal.move_thermal(q0, q1, samples=args.samples, payload_kg=args.payload,
+                                   tau_thermal_s=args.tau_thermal, rated_rise_k=args.rated_rise)
+        if args.json:
+            print(json.dumps({k: v for k, v in rep.items() if k != "samples"}, indent=1))
+            return rep
+        print(thermal.to_markdown(rep, text))
+        return rep
+    payloads = args.payloads if args.payloads is not None else thermal.PAYLOADS
+    rep = thermal.payload_table(q0, q1, payloads=payloads, samples=args.samples,
+                                tau_thermal_s=args.tau_thermal, rated_rise_k=args.rated_rise)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(thermal.payload_table_markdown(rep, text))
+    return rep
 
 
 def cmd_track(args):
@@ -632,6 +656,22 @@ def main(argv=None):
                    help="viscous friction as a fraction of each joint's limit per rad/s (assumed)")
     d.add_argument("--json", action="store_true")
     d.set_defaults(func=cmd_dyn)
+    th = sub.add_parser("thermal", help="how often a move can be repeated before the winding is "
+                                        "the limit, not the torque")
+    th.add_argument("--move", type=float, nargs=12, metavar="Q",
+                    help="twelve numbers: start pose then end pose")
+    th.add_argument("--payloads", type=float, nargs="+", default=None,
+                    help="payloads to report, kg")
+    th.add_argument("--payload", type=float, default=None,
+                    help="one payload instead of the sweep: report the duty table for it")
+    th.add_argument("--samples", type=int, default=101)
+    th.add_argument("--tau-thermal", type=float, default=thermal.TAU_THERMAL_S,
+                    help="winding time constant, s (assumed)")
+    th.add_argument("--rated-rise", type=float, default=thermal.RATED_RISE_K,
+                    help="temperature rise at the joint's own limit, K (assumed)")
+    th.add_argument("--json", action="store_true")
+    th.set_defaults(func=cmd_thermal)
+
     tr = sub.add_parser("track", help="follow the timed move with a closed loop: tool error")
     tr.add_argument("--move", type=float, nargs=12, metavar="Q",
                     default=[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.6, -0.5, 0.7, 0.4, -0.3, 0.5],

@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-99%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-102%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1054,7 +1054,8 @@ forward kinematics says.
   rotor's inertia through the reduction (N^2 on the diagonal) and the mesh's efficiency into the
   torque, both assumed, and on the move above a 50:1 gearbox with a 0.0001 kg m^2 rotor takes it from
   1.66 to 2.33 times the speed-limited time while an 85% mesh cannot be paid for at any pace. There
-  is still no thermal limit, the controller section closes a loop but only against this same model, and the friction terms are not measured either.
+  is still no thermal limit in the dynamics itself - `thermal` prices it separately, with both constants
+  assumed - the controller section closes a loop but only against this same model, and the friction terms are not measured either.
   A move that fits is not yet a move a real drive can track.
 - **The inertias are as assumed as the masses.** Each link is a slender rod of its own length about
   its centre of mass, and the two wrist bodies are lumps. Nothing was measured.
@@ -1248,6 +1249,53 @@ Both are assumptions, like the masses and the limits: the rotor and the mesh are
 repository made up, and both default to off, so every other number in this README is still the
 gearless arm it was.
 
+### What the winding says about repeating the move
+
+Every torque number above is checked against a flat joint limit, and a flat limit reads as if it were
+there forever. A winding is not a torque source: copper loss heats it and the heat leaves through a
+thermal resistance, so what a drive can do continuously is set by the temperature it settles at, not
+by the torque it can reach for a second. `thermal` adds that limit, with both of its constants
+assumed and named: the joint limit is read as the continuous rating, so holding it forever is what
+reaches 100 K of rise, and the winding's time constant is 60 s. Copper loss goes as torque squared,
+so the model is `d(theta)/dt = (u^2 * 100 K - theta) / 60 s` with `u` the torque over the joint's own
+limit.
+
+```bash
+python3 -m armlab thermal --move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5
+```
+
+```
+The move 0 0 0 0 0 0 0.6 -0.5 0.7 0.4 -0.3 0.5, 0.467 s of motion, repeated until its winding
+settles. Peak is the largest torque anywhere in the move as a fraction of its joint's limit; RMS is
+what the temperature settles from, and the duty cycle allowed is 1 over the RMS fraction squared.
+The last column is the rise the move would settle at if it were run back to back, which is the case
+the duty column exists to rule out.
+
+| payload | peak | RMS | flat limit | duty allowed | continuous settle |
+| --- | --- | --- | --- | --- | --- |
+| 0.0 kg | 46% | 38% | fits | continuous | 14 K |
+| 0.5 kg | 74% | 61% | fits | continuous | 37 K |
+| 1.0 kg | 103% | 84% | refused | continuous | 70 K |
+| 1.5 kg | 131% | 107% | refused | 87% | 114 K |
+| 2.0 kg | 159% | 130% | refused | 59% | 169 K |
+| 3.0 kg | 216% | 176% | refused | 32% | 311 K |
+```
+
+The flat limit is the stricter test for this move, and that is the result worth keeping. Peak torque
+is only about 1.2 times RMS over a trapezoidal move, so the two criteria sit a factor of 1.5 apart in
+duty, and the payload a reader would refuse on the flat limit - 1.0 kg, peak 103% - is one this arm
+can hold continuously, settling 70 K above ambient. Between 1.0 and 1.5 kg the thermal limit becomes
+the binding one: at 1.5 kg the move may run 87% of the time, at 2 kg 59%, at 3 kg 32%.
+
+What the table cannot say is anything about a real winding. Both constants are assumptions, and the
+answer is proportional to them: a winding rated to 60 K instead of 100 K moves every duty cycle down
+by the same factor, and a 30 s time constant shortens the time to reach any given rise without moving
+the settled temperature at all, which is the whole reason the settled column exists. Holding a pose
+between moves is charged nothing, so a task that dwells under load heats more than this says. The
+torque itself comes from the same assumed masses and inertias as the rest of the package, and the
+motor curve and friction terms are off unless they are asked for, so this is a thermal limit on an
+idealised arm rather than on a real one.
+
 ### Following it with a loop
 
 Every timing number above is a plan. A plan is what the joints are asked for; what they do is the
@@ -1314,7 +1362,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 99 tests, no pytest needed
+python3 tests/test_armlab.py     # 102 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
@@ -1343,9 +1391,10 @@ armlab/collision.py        capsule clearances: self-collision, the floor, and th
 armlab/bench.py            the measurements: round trip, seeds, reachability, singularity, timing
 armlab/pathsweep.py        the path layer at scale: sweep a stroke over a slice and count
 armlab/control.py       the same move with a closed loop: PD plus gravity, and computed torque
+armlab/thermal.py          the limit the torque limits leave out: winding heat and the duty cycle it allows
 armlab/urdf.py             the same six-joint chain as a URDF, with the file checked against the model
 armlab/__main__.py         CLI: fk, solve, bench, reach, timing, smooth, torque, dyn, path, sweep, collide, urdf,
-                           calibrate, offsets, encoder
+                           calibrate, offsets, encoder, thermal
 demo/engine.js             the same kinematics in JavaScript, used by the page
 demo/index.html            the interactive page, no build step
 results/bench.json         every number in this README, with the poses behind it
