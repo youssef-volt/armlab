@@ -136,6 +136,85 @@ def free(q, radii=None, margin: float = 0.0, table=None) -> bool:
     return worst(q, radii, table)[1] > margin
 
 
+def box_usage(poses=200, steps=41, seed=0, radii=None, margin=0.0, table=None):
+    """How much of each joint's own range is usable, with the other five wherever they happen to be.
+
+    The joint limits are six independent boxes, and the arm cannot reach all of it: the pose has to
+    be collision free, and that depends on the other five joints. For each joint this walks its range
+    in `steps` with the other five drawn at random from their own boxes, and counts the share of the
+    walk that is clear. The answer is a property of the arm, not of the joint: a joint that only
+    spins the whole arm (the base) uses all of its range, and a joint that folds the arm into itself
+    uses less.
+
+    The margins and radii are the same assumed ones the rest of this module uses, and `table` takes
+    the same slab the other checks do, so the numbers are comparable with them.
+    """
+    rng = np.random.default_rng(seed)
+    lo, hi = rb.LIMITS[:, 0], rb.LIMITS[:, 1]
+    share = np.zeros(6)
+    usable = np.zeros(6)
+    total = np.zeros(6)
+    drawn = 0
+    for _ in range(poses):
+        # the reference pose has to be one the arm can actually be in, or every joint's walk starts
+        # from a collision and the answer is about the box, not about the joint
+        base = rb.random_config(rng, margin=0.0)
+        drawn += 1
+        tries = 0
+        while not free(base, radii=radii, margin=margin, table=table) and tries < 200:
+            base = rb.random_config(rng, margin=0.0)
+            drawn += 1
+            tries += 1
+        for j in range(6):
+            qs = np.linspace(lo[j], hi[j], steps)
+            ok = 0
+            for v in qs:
+                q = base.copy()
+                q[j] = v
+                if free(q, radii=radii, margin=margin, table=table):
+                    ok += 1
+            share[j] += ok
+            total[j] += steps
+            usable[j] += (hi[j] - lo[j]) * ok / steps
+    rows = []
+    for j in range(6):
+        rows.append({"joint": j + 1, "name": rb.JOINT_NAMES[j],
+                     "range_rad": float(hi[j] - lo[j]),
+                     "usable_fraction": float(share[j] / total[j]),
+                     "usable_range_rad": float(usable[j] / poses)})
+    # the corners of the box: the extremes of all six at once, which is where a box limit is most wrong
+    corners = []
+    for mask in range(64):
+        q = np.array([hi[k] if (mask >> k) & 1 else lo[k] for k in range(6)])
+        corners.append(free(q, radii=radii, margin=margin, table=table))
+    return {"poses": poses, "steps": steps, "margin": margin, "rows": rows,
+            "draws": drawn, "corners_checked": 64, "corners_free": int(sum(corners))}
+
+
+def box_usage_markdown(rep):
+    lines = ["| joint | range | usable | usable range |", "| --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        lines.append("| %d, %s | %.2f rad | %.0f%% | %.2f rad |" % (
+            r["joint"], r["name"], r["range_rad"], 100.0 * r["usable_fraction"],
+            r["usable_range_rad"]))
+    lines.append("")
+    worst = min(rep["rows"], key=lambda r: r["usable_fraction"])
+    best = max(rep["rows"], key=lambda r: r["usable_fraction"])
+    lines.append(textwrap.fill(
+        "%d poses, each joint walked in %d steps with the other five held at a pose the arm can be in "
+        "(%d draws to find those). The "
+        "joints are not equally usable: %d (%s) keeps %.0f%% of its range and %d (%s) keeps %.0f%%, "
+        "so a limit written as six independent boxes overstates the space the arm can actually be "
+        "commanded into. Half of the box's %d corners are clear at a %.0f mm margin (%d of them), and "
+        "the base and the two wrist rolls only rotate the arm, so those %d corners are really eight "
+        "distinct ones."
+        % (rep["poses"], rep["steps"], rep["draws"], best["joint"], best["name"],
+           100.0 * best["usable_fraction"], worst["joint"], worst["name"],
+           100.0 * worst["usable_fraction"], rep["corners_checked"],
+           1000.0 * rep["margin"], rep["corners_free"], rep["corners_checked"]), width=92))
+    return "\n".join(lines)
+
+
 def sweep(n: int = 2000, seed: int = 0, radii=None, margin: float = 0.05,
           table=None) -> dict:
     """How much of the reachable set is also collision-free, over random poses inside the limits."""

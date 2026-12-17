@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-96%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-98%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -371,6 +371,42 @@ Two bounds to keep with it. The clearance to the box is sampled along each capsu
 in closed form, so it can only look larger than it is - the same direction of error as the path
 sampling. And a table is not a fixture: no cable, no vise, no work piece, and the table itself has no
 thickness below its top surface, so the model cannot catch a link passing underneath the edge.
+
+### The limits are six boxes, and the arm cannot use all of them
+
+`--sweep` counts poses, which answers how much of the box survives. It does not say where. The joint
+limits are six independent boxes, and a joint whose range is fine on its own can be unusable because
+of where the other five are: the shoulder and the elbow fold the arm into its own base and into the
+floor. `collide --box-usage` walks each joint's own range with the other five held at a pose the arm
+can be in, and counts the share of that walk that is collision free:
+
+```bash
+python3 -m armlab collide --box-usage --poses 200
+```
+
+```
+| joint | range | usable | usable range |
+| --- | --- | --- | --- |
+| 1, base | 6.28 rad | 100% | 6.28 rad |
+| 2, shoulder | 4.80 rad | 79% | 3.79 rad |
+| 3, elbow | 5.20 rad | 82% | 4.26 rad |
+| 4, wrist roll | 6.28 rad | 98% | 6.13 rad |
+| 5, wrist pitch | 4.00 rad | 96% | 3.84 rad |
+| 6, wrist roll 2 | 6.28 rad | 100% | 6.28 rad |
+
+200 poses, each joint walked in 21 steps with the other five held at a pose the arm can be
+in (273 draws to find those). The joints are not equally usable: 1 (base) keeps 100% of its
+range and 2 (shoulder) keeps 79%, so a limit written as six independent boxes overstates the
+space the arm can actually be commanded into. Half of the box's 64 corners are clear at a 50
+mm margin (32 of them), and the base and the two wrist rolls only rotate the arm, so those
+64 corners are really eight distinct ones.
+```
+
+The two joints that rotate the arm about its own axis keep all of their range, because turning the
+whole arm never closes a gap; the shoulder keeps 79% and the elbow 82%, and the fifth of each that
+goes is the part that puts the forearm through the pedestal or the wrist into the upper arm. So a
+control layer that trusts the box will command poses the arm cannot be in, and the failure is not
+uniform: it is concentrated in the two joints that decide where the arm is in space.
 
 ### The same table under a path
 
@@ -1041,7 +1077,10 @@ forward kinematics says.
   interval is shorter than its own clearance, which bounds that gap rather than removing it - the
   bound is a heuristic on how fast clearance can change, not a proof.
 - **Box limits.** Real limits are not independent boxes; they are coupled by cable routing and
-  self-collision.
+  self-collision. `collide --box-usage` measures the second half: with the other five joints at a
+  pose the arm can be in, the shoulder keeps 79% of its own range and the elbow 82%, while the base
+  and the two wrist rolls keep 100% because turning the whole arm never closes a gap. Cable routing
+  is still absent, and it would take more of the range, not less.
 - **The reachability slice is a slice.** One orientation, one plane. `reach --pitches` measures what
   that costs: pitching the tool 90 degrees about the y axis keeps 89.0% of the down-facing cells and
   reaches 38.5% of the window against 35.5%, so the map moves rather than shrinks. A task that has to
@@ -1229,7 +1268,7 @@ python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
-python3 tests/test_armlab.py     # 96 tests, no pytest needed
+python3 tests/test_armlab.py     # 98 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

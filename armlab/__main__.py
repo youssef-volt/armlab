@@ -318,6 +318,15 @@ def cmd_smooth(args):
 
 def cmd_collide(args):
     """Clearances for one pose, or how much of the reachable set survives collision checking."""
+    if args.box_usage:
+        table = (args.table_half, args.table_top) if args.table_half else None
+        rep = collision.box_usage(poses=args.poses, steps=args.box_steps, margin=args.margin,
+                                  radii=collision.RADII * args.radius_scale, table=table)
+        if args.json:
+            print(json.dumps(rep, indent=1))
+            return rep
+        print(collision.box_usage_markdown(rep))
+        return rep
     if args.thickness_sweep:
         rep = collision.table_thickness_effect(n=args.poses, margin=args.margin,
                                                top_z=args.table_top,
@@ -675,6 +684,11 @@ def main(argv=None):
     co.add_argument("--table-thickness", type=float, default=0.02,
                     help="thickness of the table under its top surface, m (0 = a solid block, "
                          "which is the half-space every earlier number used)")
+    co.add_argument("--box-usage", action="store_true",
+                    help="how much of each joint's own range is usable, with the other five at a "
+                         "pose the arm can be in")
+    co.add_argument("--box-steps", type=int, default=21,
+                    help="samples along each joint's range for --box-usage")
     co.add_argument("--thickness-sweep", action="store_true",
                     help="compare a solid table against a slab with a thickness, over bench sizes")
     co.add_argument("--json", action="store_true")

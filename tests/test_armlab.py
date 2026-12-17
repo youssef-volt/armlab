@@ -1227,6 +1227,25 @@ def test_a_gearbox_puts_the_rotor_inertia_through_the_ratio_squared():
     assert row["scale"] is None or row["scale"] >= row["scale_inertia_only"] - 1e-9
 
 
+def test_the_joint_box_is_not_all_usable():
+    """The base spins the arm and keeps its whole range; the shoulder folds it and does not."""
+    rep = collision.box_usage(poses=12, steps=9, margin=0.05)
+    by = {r["joint"]: r for r in rep["rows"]}
+    assert by[1]["usable_fraction"] > 0.98, by[1]
+    assert by[2]["usable_fraction"] < by[1]["usable_fraction"] - 0.05, by[2]
+    assert 0 < rep["corners_free"] < rep["corners_checked"], rep["corners_free"]
+    assert rep["draws"] >= rep["poses"]
+
+
+def test_the_readme_box_usage_table_is_the_commands_own_output():
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-m", "armlab", "collide", "--box-usage", "--poses", "200"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout
+    text = open(os.path.join(root, "README.md")).read()
+    assert "```\n" + out.rstrip("\n") + "\n```" in text
+
+
 def test_the_readme_carries_the_gearbox_table_verbatim():
     """The table is the command's own output, rebuilt from the numbers it writes."""
     import json
