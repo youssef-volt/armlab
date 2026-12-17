@@ -6,7 +6,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from armlab import pathsweep, bench, collision, dynamics, ik, path, robot as rb, timing
+from armlab import pathsweep, bench, collision, control, dynamics, ik, path, robot as rb, timing
 
 
 def test_fk_agrees_with_screw_form():
@@ -1225,6 +1225,19 @@ def test_a_gearbox_puts_the_rotor_inertia_through_the_ratio_squared():
     assert row["scale_inertia_only"] is None or \
         row["scale_inertia_only"] >= eff["scale_without_gearbox"] - 1e-9
     assert row["scale"] is None or row["scale"] >= row["scale_inertia_only"] - 1e-9
+
+
+def test_a_loop_that_only_compensates_gravity_does_not_follow_the_move():
+    """Computed torque tracks the plan; PD plus gravity does not, and by a wide margin."""
+    q0 = np.zeros(6)
+    q1 = np.array([0.6, -0.5, 0.7, 0.4, -0.3, 0.5])
+    kw = dict(payload_kg=1.2, time_scale=1.66, hz=200.0, samples=101)
+    pd = control.track(q0, q1, bandwidth_hz=10.0, law="pd_gravity", **kw)
+    ct = control.track(q0, q1, bandwidth_hz=10.0, law="computed_torque", **kw)
+    assert pd["peak_tool_error_mm"] > 20.0, pd["peak_tool_error_mm"]
+    assert ct["peak_tool_error_mm"] < 1.0, ct["peak_tool_error_mm"]
+    assert ct["peak_tool_error_mm"] < 0.1 * pd["peak_tool_error_mm"]
+    assert pd["peak_torque_usage"] <= 1.0 + 1e-9 and ct["peak_torque_usage"] <= 1.0 + 1e-9
 
 
 def test_the_joint_box_is_not_all_usable():

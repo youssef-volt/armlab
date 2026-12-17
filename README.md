@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-98%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-99%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1054,7 +1054,7 @@ forward kinematics says.
   rotor's inertia through the reduction (N^2 on the diagonal) and the mesh's efficiency into the
   torque, both assumed, and on the move above a 50:1 gearbox with a 0.0001 kg m^2 rotor takes it from
   1.66 to 2.33 times the speed-limited time while an 85% mesh cannot be paid for at any pace. There
-  is still no thermal limit and no controller, and the friction terms are not measured either.
+  is still no thermal limit, the controller section closes a loop but only against this same model, and the friction terms are not measured either.
   A move that fits is not yet a move a real drive can track.
 - **The inertias are as assumed as the masses.** Each link is a slender rod of its own length about
   its centre of mass, and the two wrist bodies are lumps. Nothing was measured.
@@ -1248,6 +1248,50 @@ Both are assumptions, like the masses and the limits: the rotor and the mesh are
 repository made up, and both default to off, so every other number in this README is still the
 gearless arm it was.
 
+### Following it with a loop
+
+Every timing number above is a plan. A plan is what the joints are asked for; what they do is the
+business of a controller, and the difference is the thing a cell notices. `track` closes two loops on
+the same move - PD with the gravity term fed forward, and computed torque, which cancels the inertia
+and the velocity term as well - at the same inertia-scaled gains, and reports the error at the tool
+rather than in joint space:
+
+```bash
+python3 -m armlab track
+```
+
+```
+| bandwidth | law | peak tool error | rms tool error | peak torque |
+| --- | --- | --- | --- | --- |
+| 10 Hz | PD + gravity | 139.60 mm | 102.18 mm | 100% |
+| 10 Hz | computed torque | 0.08 mm | 0.06 mm | 100% |
+| 40 Hz | PD + gravity | 111.31 mm | 80.00 mm | 100% |
+| 40 Hz | computed torque | 0.02 mm | 0.02 mm | 100% |
+
+The move is the one above, run at 1.66 times the speed-limited time, which is the pace the
+torque check says fits. PD plus the gravity term leaves 140 mm of tool error at 10 Hz and
+111 mm at 40 Hz: gravity is not the torque the move needs, it is the torque that keeps the
+arm up, and a law that only compensates that has nothing to say about accelerating the
+links. Computed torque, which cancels the inertia and the velocity term as well, tracks the
+same plan to 0.08 mm and 0.02 mm.
+
+The computed-torque column is a floor, not an accuracy claim: the plant it is driving is the
+same model it inverts, so the only thing left is the loop's own discretisation. There is no
+friction in this model, no gearbox, no unmodelled flexibility and no sensor noise, and every
+one of those would land in that column first.
+```
+
+The move is run at the pace the torque check says fits, because at the speed-limited pace nothing can
+follow it. Gravity feedforward is not enough by an order of magnitude: the torque a move needs is
+mostly the torque that accelerates the links, and a law that only holds the arm up has nothing to say
+about that. Raising the gain from 10 Hz to 40 Hz helps - 140 mm to 111 mm - and does not close the
+gap, which is the classic reason gravity compensation is the first thing added to a robot controller
+and never the last.
+
+The computed-torque column is a floor rather than an accuracy claim, and the reason is worth keeping
+with the number: the plant it drives is the same model it inverts. Friction, a gearbox, flexibility
+and sensor noise are all absent here, and every one of them would land in that column first.
+
 ## Reproduce it
 
 ```bash
@@ -1268,7 +1312,8 @@ python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
-python3 tests/test_armlab.py     # 98 tests, no pytest needed
+python3 -m armlab track          # the same move with a closed loop, tool error in mm
+python3 tests/test_armlab.py     # 99 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
@@ -1296,6 +1341,7 @@ armlab/path.py             Cartesian line and circle following, branch continuit
 armlab/collision.py        capsule clearances: self-collision, the floor, and the sweep
 armlab/bench.py            the measurements: round trip, seeds, reachability, singularity, timing
 armlab/pathsweep.py        the path layer at scale: sweep a stroke over a slice and count
+armlab/control.py       the same move with a closed loop: PD plus gravity, and computed torque
 armlab/urdf.py             the same six-joint chain as a URDF, with the file checked against the model
 armlab/__main__.py         CLI: fk, solve, bench, reach, timing, smooth, torque, dyn, path, sweep, collide, urdf,
                            calibrate, offsets, encoder

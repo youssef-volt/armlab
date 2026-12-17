@@ -123,6 +123,20 @@ def cmd_timing(args):
     return r
 
 
+def cmd_track(args):
+    """Follow the timed move with a closed loop and report the error at the tool."""
+    from . import control
+    q0 = np.array(args.move[:6], dtype=float)
+    q1 = np.array(args.move[6:], dtype=float)
+    rep = control.gain_sweep(q0, q1, bandwidths=tuple(args.bandwidths), payload_kg=args.payload,
+                             time_scale=args.time_scale)
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(control.gain_sweep_markdown(rep))
+    return rep
+
+
 def cmd_gearbox(args):
     """What a gearbox between the motor and the joint costs the same move."""
     q0 = np.array(args.move[:6], dtype=float)
@@ -618,6 +632,18 @@ def main(argv=None):
                    help="viscous friction as a fraction of each joint's limit per rad/s (assumed)")
     d.add_argument("--json", action="store_true")
     d.set_defaults(func=cmd_dyn)
+    tr = sub.add_parser("track", help="follow the timed move with a closed loop: tool error")
+    tr.add_argument("--move", type=float, nargs=12, metavar="Q",
+                    default=[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.6, -0.5, 0.7, 0.4, -0.3, 0.5],
+                    help="twelve numbers: start pose then end pose (defaults to the README's move)")
+    tr.add_argument("--payload", type=float, default=1.2)
+    tr.add_argument("--bandwidths", type=float, nargs="+", default=[10.0, 40.0])
+    tr.add_argument("--time-scale", type=float, default=None,
+                    help="multiple of the speed-limited time to follow (default: the pace the torque "
+                         "check says fits)")
+    tr.add_argument("--json", action="store_true")
+    tr.set_defaults(func=cmd_track)
+
     gb = sub.add_parser("gearbox", help="what a gearbox between the motor and the joint costs")
     gb.add_argument("--move", type=float, nargs=12, metavar="Q",
                     default=[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.6, -0.5, 0.7, 0.4, -0.3, 0.5],
