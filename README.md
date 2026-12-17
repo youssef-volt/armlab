@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-115%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-116%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1442,11 +1442,47 @@ so the heat-optimal pose costs 0.18 rad less travel as well as a fifth of the he
 rad is the task pose's own wrist roll, which is a property of the pick and not of the park, so the
 number to read is the difference, not the total.
 
-What this cannot say: one task pose is one pick, and a cell that reaches to both sides of the base
-would want the travel averaged over its own task set rather than a single point; the tool is assumed
-to point straight down, which is the usual pick and a choice this makes; and the travel is the sum of
-the joint angles moved, not the time it takes, so a joint moving 3 rad slowly costs more than the
-number says.
+`--task` takes more than one point, which is the case a cell actually has, and the answer changes
+with it: over two picks on either side of the base the travel averages 7.10 rad from the cheapest
+park and 6.90 from the zero pose, so the cheap park costs 0.20 rad more on average rather than
+0.18 less. One pick is one pick; the number that matters is the set.
+
+```bash
+python3 -m armlab thermal --park --payload 3.0 --task 0.35 0.10 0.15 --task 0.30 -0.15 0.25
+```
+
+```
+Where to leave the arm standing, 3.0 kg held: 4000 poses sampled inside the joint limits, 3267
+collision free, 1636 of those with at least 25% of the best manipulability in the sample, scored by
+the largest gravity torque as a fraction of its joint's limit. A pose the arm cannot stand in, or
+cannot start a move from, is not a park pose. 341 of the collision-free samples sit within 0.2 rad
+of the wrist singularity, where the tool cannot move sideways at all, and 0 of them survive the
+floor.
+
+| pose | held torque | worst joint | manipulability | wrist from singular | tool axis | duty allowed there |
+| --- | --- | --- | --- | --- | --- | --- |
+| least heat | 52% | 5 | 0.0086 | 1.71 rad | down | continuous |
+| zero pose | 175% | 2 | 0.0000 | 0.00 rad | up | 33% |
+| most heat | 203% | 5 | 0.0183 | 1.57 rad | level | 24% |
+
+Least heat at q = [2.30, 1.30, -2.47, 0.05, -1.71, 0.37],
+most at q = [-0.36, -0.44, 0.46, 1.19, 1.57, 0.57].
+
+| task pose | travel from the cheapest park | from the zero pose |
+| --- | --- | --- |
+| (0.35 0.10 0.15) | 7.02 rad | 7.20 rad |
+| (0.30 -0.15 0.25) | 7.17 rad | 6.60 rad |
+
+2 of the 2 task poses are reachable. Where they are, the travel averages 7.10 rad from the cheapest
+park and 6.90 rad from the zero pose, and the worst is 7.17 rad. Across this set the park pose costs
+0.20 rad, which is the number a cell with more than one pick needs - and it is not the single-pose
+answer, where the same pose came out cheaper to leave.
+```
+
+What this cannot say: the task set is whatever the caller passes, and a cell that reaches to both
+sides of the base is not the same as one that reaches up; the tool is assumed to point straight down,
+which is the usual pick and a choice this makes; and the travel is the sum of the joint angles moved,
+not the time it takes, so a joint moving 3 rad slowly costs more than the number says.
 ### What the joints' own friction carries
 
 The rows above are the motor's torque alone, which is what the winding's heat follows. A joint also
@@ -1558,7 +1594,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 115 tests, no pytest needed
+python3 tests/test_armlab.py     # 116 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

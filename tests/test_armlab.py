@@ -1346,6 +1346,20 @@ def test_the_park_search_drops_the_poses_the_arm_cannot_stand_in():
         loose["best"]["max_usage"], rep["best"]["max_usage"])
 
 
+def test_the_task_set_is_not_the_single_pick():
+    """The section's correction: over two picks the cheap park is not the cheaper one to leave."""
+    from armlab import thermal
+    rep = thermal.park_search(payload_kg=3.0)
+    a = thermal.park_travel(rep["best"]["pose"], [0.35, 0.10, 0.15])
+    b = thermal.park_travel(rep["best"]["pose"], [0.30, -0.15, 0.25])
+    za = thermal.park_travel([0.0] * 6, [0.35, 0.10, 0.15])
+    zb = thermal.park_travel([0.0] * 6, [0.30, -0.15, 0.25])
+    assert a["travel_rad"] < za["travel_rad"], "the single pick is where the park wins"
+    mean_best = 0.5 * (a["travel_rad"] + b["travel_rad"])
+    mean_zero = 0.5 * (za["travel_rad"] + zb["travel_rad"])
+    assert mean_best > mean_zero, (mean_best, mean_zero)
+
+
 def test_the_park_table_says_which_way_the_tool_points():
     """The section's claim: the direction is reported, and the cheap pose happens to point it down."""
     from armlab import thermal

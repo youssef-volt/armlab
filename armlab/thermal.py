@@ -245,6 +245,29 @@ def park_travel(park_pose, task_xyz, limits=None):
             "task_pose": q.tolist(), "travel_rad": travel}
 
 
+def park_tasks_markdown(travel):
+    """The travel lines for a cell's task set: the mean and the worst, not one pick's number."""
+    lines = ["| task pose | travel from the cheapest park | from the zero pose |",
+             "| --- | --- | --- |"]
+    for r in travel["tasks"]:
+        xyz = " ".join("%.2f" % v for v in r["task_xyz"])
+        lines.append("| (%s) | %s | %s |" % (
+            xyz,
+            "unreachable" if not r["best"]["reachable"] else "%.2f rad" % r["best"]["travel_rad"],
+            "unreachable" if not r["zero"]["reachable"] else "%.2f rad" % r["zero"]["travel_rad"]))
+    lines.append("")
+    lines.append(textwrap.fill(
+        "%d of the %d task poses are reachable. Where they are, the travel averages %.2f rad from the "
+        "cheapest park and %.2f rad from the zero pose, and the worst is %.2f rad. Across this set the "
+        "park pose %s %.2f rad, which is the number a cell with more than one pick needs - and it is "
+        "not the single-pose answer, where the same pose came out cheaper to leave."
+        % (travel["n_reachable"], travel["n"], travel["mean_best_rad"], travel["mean_zero_rad"],
+           travel["worst_best_rad"] or 0.0,
+           "saves" if travel["mean_zero_rad"] > travel["mean_best_rad"] else "costs",
+           abs(travel["mean_zero_rad"] - travel["mean_best_rad"])), width=100))
+    return "\n".join(lines)
+
+
 def park_travel_markdown(travel):
     """The travel line under the park table: what leaving the pose costs."""
     best, zero = travel["best"], travel["zero"]
