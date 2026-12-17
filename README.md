@@ -1437,6 +1437,8 @@ would want the travel averaged over its own task set rather than a single point;
 to point straight down, which is the usual pick and a choice this makes; and the travel is the sum of
 the joint angles moved, not the time it takes, so a joint moving 3 rad slowly costs more than the
 number says.
+### What the joints' own friction carries
+
 The rows above are the motor's torque alone, which is what the winding's heat follows. A joint also
 has friction, and in a park that matters in a way it does not matter in a move: the arm is not going
 anywhere, so every joint's friction is fully engaged and carries its share of the gravity torque
