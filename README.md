@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-108%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-110%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1382,6 +1382,49 @@ a stricter floor costs more. It is also one sample of 4000 from a uniform draw i
 true minimum is lower than the number printed, and a different seed finds a different pose with about
 the same score.
 
+### What the joints' own friction carries
+
+The rows above are the motor's torque alone, which is what the winding's heat follows. A joint also
+has friction, and in a park that matters in a way it does not matter in a move: the arm is not going
+anywhere, so every joint's friction is fully engaged and carries its share of the gravity torque
+before the motor has to. `--friction` takes it as a fraction of each joint's limit - the same
+convention `dyn --friction` uses - and the table prints the motor's share beside it:
+
+```bash
+python3 -m armlab thermal --park --payload 3.0 --friction 0.12
+```
+
+```
+Where to leave the arm standing, 3.0 kg held: 4000 poses sampled inside the joint limits, 3267
+collision free, 1636 of those with at least 25% of the best manipulability in the sample, scored by
+the largest gravity torque as a fraction of its joint's limit. A pose the arm cannot stand in, or
+cannot start a move from, is not a park pose. Joint friction worth 12% of each limit carries its
+share of that torque first, which is the second number in each row.
+
+| pose | held torque, with friction | without | worst joint | manipulability | duty allowed there |
+| --- | --- | --- | --- | --- | --- |
+| least heat | 40% | 52% | 5 | 0.0086 | continuous |
+| zero pose | 163% | 175% | 2 | 0.0000 | 38% |
+| most heat | 191% | 203% | 5 | 0.0183 | 27% |
+
+Least heat at q = [2.30, 1.30, -2.47, 0.05, -1.71, 0.37],
+most at q = [-0.36, -0.44, 0.46, 1.19, 1.57, 0.57].
+```
+
+Twelve percent of each limit is worth twelve points of the shoulder's limit on every pose, because it
+is the same fraction everywhere: the ranking does not change, and the best pose is still the one the
+frictionless search found. What changes is what the numbers mean. The zero pose's duty goes from 33%
+to 38% and the best pose was already continuous, so friction is not what makes a bad park acceptable -
+it is a tenth of the shoulder's limit against the 175% the zero pose asks for. The ratio between the
+two does improve, from 3.4 to 4.1, which is the honest size of the effect.
+
+Two things this cannot say. The friction is uniform, so it cannot show a real arm, where the
+shoulder's friction is much larger in absolute terms than the wrist's and the fraction of each limit
+is not the same; and it is a static credit only: the moment the arm moves, friction turns from
+something that holds the load into something the motor has to overcome, which is why `dyn --friction`
+charges for it rather than crediting it. A park that leans on friction is a park the arm is resting
+in, not one it is holding.
+
 ### Following it with a loop
 
 Every timing number above is a plan. A plan is what the joints are asked for; what they do is the
@@ -1448,7 +1491,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 108 tests, no pytest needed
+python3 tests/test_armlab.py     # 110 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

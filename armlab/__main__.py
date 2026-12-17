@@ -130,7 +130,8 @@ def cmd_thermal(args):
     q0, q1 = q[:6], q[6:]
     text = " ".join("%g" % v for v in q)
     if args.park:
-        rep = thermal.park_search(payload_kg=args.payload if args.payload is not None else 1.0)
+        rep = thermal.park_search(payload_kg=args.payload if args.payload is not None else 1.0,
+                                  friction_frac=args.friction if args.friction > 0.0 else 0.0)
         if args.json:
             print(json.dumps(rep, indent=1))
             return rep
@@ -685,6 +686,10 @@ def main(argv=None):
                     help="payloads to report, kg")
     th.add_argument("--payload", type=float, default=None,
                     help="one payload instead of the sweep: report the duty table for it")
+    th.add_argument("--friction", type=float, default=0.0,
+                    help="Coulomb friction in the joints as a fraction of each joint's limit "
+                         "(assumed), for --park: while the arm is still every joint's friction is "
+                         "engaged and carries its share of the gravity torque")
     th.add_argument("--park", action="store_true",
                     help="where to leave the arm standing, if the winding's heat is what you save")
     th.add_argument("--hold-table", action="store_true",

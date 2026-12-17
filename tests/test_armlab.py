@@ -1346,6 +1346,31 @@ def test_the_park_search_drops_the_poses_the_arm_cannot_stand_in():
         loose["best"]["max_usage"], rep["best"]["max_usage"])
 
 
+def test_the_park_search_credits_friction_and_still_says_what_the_motor_sees():
+    """The section's claim: friction carries its share first, and both numbers are on the row."""
+    rep = thermal.park_search(payload_kg=3.0, friction_frac=0.12)
+    plain = thermal.park_search(payload_kg=3.0)
+    best = rep["best"]
+    assert abs(best["max_usage"] - max(best["max_usage_raw"] - 0.12, 0.0)) < 1e-12, best
+    assert abs(rep["zero"]["max_usage_raw"] - plain["zero"]["max_usage"]) < 1e-12
+    assert rep["zero"]["max_usage"] < rep["zero"]["max_usage_raw"], "friction must lower the motor's share"
+    assert rep["zero"]["duty_allowed"] > plain["zero"]["duty_allowed"]
+    # uniform friction cannot reorder the sample: the same pose wins, only cheaper
+    assert best["pose"] == plain["best"]["pose"], (best["pose"], plain["best"]["pose"])
+    assert plain["friction_frac"] == 0.0
+
+
+def test_the_readme_park_friction_block_is_the_commands_own_output():
+    import subprocess
+    import sys as _sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([_sys.executable, "-m", "armlab", "thermal", "--park", "--payload", "3.0",
+                          "--friction", "0.12"], cwd=root, capture_output=True, text=True,
+                         check=True).stdout.rstrip("\n")
+    readme = open(os.path.join(root, "README.md")).read()
+    assert out in readme, "the park friction block in the README is not what the command prints"
+
+
 def test_the_zero_pose_is_a_singularity_and_the_park_search_says_so():
     # the pose every example in this README starts from has zero manipulability, so a park search that
     # ignores it is recommending a singularity

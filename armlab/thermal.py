@@ -121,7 +121,7 @@ PARK_SAMPLES = 4000
 
 
 def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05,
-                check_collision=True, min_manip_frac=0.25):
+                check_collision=True, min_manip_frac=0.25, friction_frac=0.0):
     """Where to leave the arm standing, if the winding's heat is what you are saving.
 
     A held pose draws its gravity torque and nothing else, and that torque depends entirely on the
@@ -130,6 +130,15 @@ def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05
     which joint stays hot while the cell waits, and the difference is worth measuring rather than
     assuming. Poses are sampled uniformly inside the joint limits with a margin, and only the gravity
     torque is scored: a park pose also has to be collision free, which this does not check.
+
+    ``friction_frac`` is Coulomb friction in the joints, as a fraction of each joint's torque limit,
+    the same convention ``dyn --friction`` uses. It belongs in a park in a way it does not belong in a
+    move: the arm is not going anywhere, so every joint's friction is fully engaged and carries its
+    share of the gravity torque before the motor has to. What it cannot do is guarantee anything -
+    friction breaks away when the arm moves, it depends on temperature and lubrication, and a pose
+    whose load sits inside the friction band is a pose the arm is resting in rather than holding.
+    The row therefore carries both numbers: what the motor sees with friction, and what it would see
+    without.
     """
     from . import robot as rb
     limits = np.asarray(dynamics.TORQUE_LIMITS if limits is None else limits, dtype=float)
@@ -148,7 +157,11 @@ def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05
         manip = float(rb.manipulability(q))
         tau = dynamics.gravity_torque(q, payload_kg=payload_kg)
         usage = np.abs(tau) / limits
-        scored.append((float(np.max(usage)), int(np.argmax(usage)), q.tolist(), manip))
+        # friction carries up to friction_frac of each limit before the motor has to, and it can only
+        # help: a joint already inside its friction band costs nothing to hold
+        usage_f = np.maximum(usage - friction_frac, 0.0)
+        scored.append((float(np.max(usage_f)), int(np.argmax(usage_f)), q.tolist(), manip,
+                       float(np.max(usage))))
     if not scored:
         raise SystemExit("no collision-free pose in %d samples" % n)
     # a park pose also has to be a pose the arm can start a move from, so the sample is cut to those
@@ -165,37 +178,58 @@ def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05
     zero_manip = float(rb.manipulability(np.zeros(6)))
 
     def pack(entry, tag):
-        u, j, q, manip = entry
+        u, j, q, manip, u_raw = entry
         return {"tag": tag, "pose": q, "max_usage": u, "worst_joint": j + 1, "manip": manip,
-                "duty_allowed": 1.0 / (u ** 2) if u > 0 else float("inf")}
+                "max_usage_raw": u_raw,
+                "duty_allowed": 1.0 / (u ** 2) if u > 0 else float("inf"),
+                "duty_allowed_raw": 1.0 / (u_raw ** 2) if u_raw > 0 else float("inf")}
 
     return {"payload_kg": payload_kg, "samples": n, "n_free": n_free,
             "checked_collision": bool(check_collision), "seed": seed,
             "best": pack(scored[0], "least heat"), "worst": pack(scored[-1], "most heat"),
             "n_manip": n_manip, "min_manip_frac": min_manip_frac, "best_manip": best_manip,
-            "zero": {"tag": "zero pose", "pose": [0.0] * 6, "max_usage": zero_usage,
+            "friction_frac": float(friction_frac),
+            "zero": {"tag": "zero pose", "pose": [0.0] * 6,
+                     "max_usage": max(zero_usage - friction_frac, 0.0),
+                     "max_usage_raw": zero_usage,
                      "worst_joint": int(np.argmax(np.abs(zero) / limits)) + 1, "manip": zero_manip,
-                     "duty_allowed": 1.0 / (zero_usage ** 2) if zero_usage > 0 else float("inf")}}
+                     "duty_allowed": (1.0 / ((zero_usage - friction_frac) ** 2)
+                                      if zero_usage > friction_frac else float("inf")),
+                     "duty_allowed_raw": (1.0 / (zero_usage ** 2) if zero_usage > 0
+                                          else float("inf"))}}
 
 
 def park_markdown(rep):
     def duty(d):
         return "continuous" if d >= 1.0 else "%.0f%%" % (100.0 * d)
 
+    fric = rep.get("friction_frac", 0.0)
     lines = [textwrap.fill(
         "Where to leave the arm standing, %.1f kg held: %d poses sampled inside the joint limits, "
         "%d collision free, %d of those with at least %.0f%% of the best manipulability in the "
         "sample, scored by the largest gravity torque as a fraction of its joint's limit. A pose the "
-        "arm cannot stand in, or cannot start a move from, is not a park pose."
+        "arm cannot stand in, or cannot start a move from, is not a park pose.%s"
         % (rep["payload_kg"], rep["samples"], rep["n_free"], rep["n_manip"],
-           100.0 * rep["min_manip_frac"]), width=100), "",
-        "| pose | held torque | worst joint | manipulability | duty allowed there |",
-        "| --- | --- | --- | --- | --- |"]
+           100.0 * rep["min_manip_frac"],
+           "" if fric <= 0.0 else
+           " Joint friction worth %.0f%% of each limit carries its share of that torque first, "
+           "which is the second number in each row." % (100.0 * fric)), width=100), ""]
+    if fric > 0.0:
+        lines += ["| pose | held torque, with friction | without | worst joint | manipulability "
+                  "| duty allowed there |", "| --- | --- | --- | --- | --- | --- |"]
+    else:
+        lines += ["| pose | held torque | worst joint | manipulability | duty allowed there |",
+                  "| --- | --- | --- | --- | --- |"]
     for key in ("best", "zero", "worst"):
         r = rep[key]
-        lines.append("| %s | %.0f%% | %d | %.4f | %s |"
-                     % (r["tag"], 100.0 * r["max_usage"], r["worst_joint"], r["manip"],
-                        duty(r["duty_allowed"])))
+        if fric > 0.0:
+            lines.append("| %s | %.0f%% | %.0f%% | %d | %.4f | %s |"
+                         % (r["tag"], 100.0 * r["max_usage"], 100.0 * r["max_usage_raw"],
+                            r["worst_joint"], r["manip"], duty(r["duty_allowed"])))
+        else:
+            lines.append("| %s | %.0f%% | %d | %.4f | %s |"
+                         % (r["tag"], 100.0 * r["max_usage"], r["worst_joint"], r["manip"],
+                            duty(r["duty_allowed"])))
     lines += ["", "Least heat at q = [%s]," % ", ".join("%.2f" % v for v in rep["best"]["pose"]),
               "most at q = [%s]." % ", ".join("%.2f" % v for v in rep["worst"]["pose"])]
     return "\n".join(lines)
