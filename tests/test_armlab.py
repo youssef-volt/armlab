@@ -1334,5 +1334,16 @@ def test_parking_where_the_arm_is_folded_costs_less_than_leaving_it_out():
     assert again["best"]["pose"] == rep["best"]["pose"]
 
 
+def test_the_park_search_drops_the_poses_the_arm_cannot_stand_in():
+    # the first version scored gravity alone, and its cheapest pose was folded through the base
+    from armlab import collision
+    rep = thermal.park_search(payload_kg=3.0)
+    assert rep["checked_collision"] and 0 < rep["n_free"] < rep["samples"], rep["n_free"]
+    assert collision.free(rep["best"]["pose"], margin=0.02), "the best park pose is in collision"
+    loose = thermal.park_search(payload_kg=3.0, check_collision=False)
+    assert loose["best"]["max_usage"] < rep["best"]["max_usage"], (
+        loose["best"]["max_usage"], rep["best"]["max_usage"])
+
+
 if __name__ == "__main__":
     main()

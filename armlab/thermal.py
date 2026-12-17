@@ -23,7 +23,7 @@ import textwrap
 
 import numpy as np
 
-from . import dynamics
+from . import collision, dynamics
 
 #: the winding's temperature rise at the joint's own torque limit, K. Assumed: the limit is read as
 #: the continuous rating, so holding the limit forever is what reaches this rise.
@@ -120,7 +120,8 @@ def move_thermal(q0, q1, samples=101, payload_kg=0.0, limits=None, duties=DUTIES
 PARK_SAMPLES = 4000
 
 
-def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05):
+def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05,
+                check_collision=True):
     """Where to leave the arm standing, if the winding's heat is what you are saving.
 
     A held pose draws its gravity torque and nothing else, and that torque depends entirely on the
@@ -137,10 +138,18 @@ def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05
     rng = np.random.default_rng(seed)
     poses = rng.uniform(lo, hi, size=(n, 6))
     scored = []
+    n_free = 0
     for q in poses:
+        if check_collision and not collision.free(q, margin=0.02):
+            # a pose the arm cannot stand in is not a place to park, however cheap it is to hold:
+            # the first version of this scored gravity alone
+            continue
+        n_free += 1
         tau = dynamics.gravity_torque(q, payload_kg=payload_kg)
         usage = np.abs(tau) / limits
         scored.append((float(np.max(usage)), int(np.argmax(usage)), q.tolist()))
+    if not scored:
+        raise SystemExit("no collision-free pose in %d samples" % n)
     scored.sort(key=lambda t: t[0])
     zero = dynamics.gravity_torque(np.zeros(6), payload_kg=payload_kg)
     zero_usage = float(np.max(np.abs(zero) / limits))
@@ -150,7 +159,8 @@ def park_search(payload_kg=1.0, n=PARK_SAMPLES, seed=0, limits=None, margin=0.05
         return {"tag": tag, "pose": q, "max_usage": u, "worst_joint": j + 1,
                 "duty_allowed": 1.0 / (u ** 2) if u > 0 else float("inf")}
 
-    return {"payload_kg": payload_kg, "samples": n, "seed": seed,
+    return {"payload_kg": payload_kg, "samples": n, "n_free": n_free,
+            "checked_collision": bool(check_collision), "seed": seed,
             "best": pack(scored[0], "least heat"), "worst": pack(scored[-1], "most heat"),
             "zero": {"tag": "zero pose", "pose": [0.0] * 6, "max_usage": zero_usage,
                      "worst_joint": int(np.argmax(np.abs(zero) / limits)) + 1,
@@ -163,9 +173,10 @@ def park_markdown(rep):
 
     lines = [textwrap.fill(
         "Where to leave the arm standing, %.1f kg held: %d poses sampled inside the joint limits, "
-        "scored by the largest gravity torque as a fraction of its joint's limit. Only the held "
-        "torque is scored - a park pose also has to be collision free, and this does not check it."
-        % (rep["payload_kg"], rep["samples"]), width=100), "",
+        "%d of them collision free, scored by the largest gravity torque as a fraction of its "
+        "joint's limit. A pose the arm cannot stand in is not a park pose, so the poses in collision "
+        "are dropped before anything is scored."
+        % (rep["payload_kg"], rep["samples"], rep["n_free"]), width=100), "",
         "| pose | held torque | worst joint | duty allowed there |",
         "| --- | --- | --- | --- |"]
     for key in ("best", "zero", "worst"):
