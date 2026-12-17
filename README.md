@@ -1376,12 +1376,13 @@ collision-free poses, 1636 have at least a quarter of the best manipulability in
 restricting to those costs another 21 points, 31% to 52%. A pose the arm can hold but cannot start a
 move from is not a park pose either.
 
-What the table cannot say is that the best pose is a pose a task can use. It scores gravity torque,
-self-collision and manipulability and nothing else: not whether the tool is pointing somewhere useful,
-not whether the pose is reachable from where the part is. The quarter-of-the-best floor is a choice this repository made, not a standard, and
-a stricter floor costs more. It is also one sample of 4000 from a uniform draw inside the limits: the
-true minimum is lower than the number printed, and a different seed finds a different pose with about
-the same score.
+What the table still cannot say is that the best pose is a pose a task can use: the four columns are
+gravity torque, self-collision, manipulability, the wrist's distance from its singularity and the way
+the tool points, and the travel section below adds what it costs to leave. What is left is a cell's
+own layout - where the part is, what the tool has to reach - and the quarter-of-the-best floor, which
+is a choice this repository made rather than a standard. It is also one sample of 4000 from a uniform
+draw inside the limits: the true minimum is lower than the number printed, and a different seed finds
+a different pose with about the same score.
 
 
 The last column is the wrist's own singularity, where axes 4 and 6 line up and the tool cannot move
