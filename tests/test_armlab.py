@@ -1212,5 +1212,30 @@ def test_the_layout_block_lists_every_module():
     assert not missing, missing
 
 
+def test_a_gearbox_puts_the_rotor_inertia_through_the_ratio_squared():
+    """The rotor turns N times faster than the joint, so the joint feels N squared times its inertia."""
+    q0 = np.zeros(6)
+    q1 = np.array([0.6, -0.5, 0.7, 0.4, -0.3, 0.5])
+    eff = dynamics.gearbox_effect(q0, q1, payload_kg=1.2, rotor_inertia_kgm2=1e-4,
+                                  ratios=(50.0,), samples=11, k_hi=4.0)
+    row = eff["rows"][0]
+    assert abs(row["reflected_kgm2"] - 2500.0 * 1e-4) < 1e-12, row["reflected_kgm2"]
+    assert abs(row["share_of_base"] - row["reflected_kgm2"] / eff["own_inertia_kgm2"][0]) < 1e-9
+    # a heavier joint-space inertia cannot make the same move faster, and a lossy mesh never helps
+    assert row["scale_inertia_only"] is None or \
+        row["scale_inertia_only"] >= eff["scale_without_gearbox"] - 1e-9
+    assert row["scale"] is None or row["scale"] >= row["scale_inertia_only"] - 1e-9
+
+
+def test_the_readme_carries_the_gearbox_table_verbatim():
+    """The table is the command's own output, rebuilt from the numbers it writes."""
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "results", "gearbox.json")) as fh:
+        eff = json.load(fh)
+    text = open(os.path.join(root, "README.md")).read()
+    assert dynamics.gearbox_markdown(eff) in text
+
+
 if __name__ == "__main__":
     main()

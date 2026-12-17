@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-94%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-96%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1007,15 +1007,18 @@ forward kinematics says.
 - **Geometry, not hardware.** Link lengths are round numbers in the range of a small industrial arm.
   Nothing here was measured from a real machine, and the closed form depends on the spherical wrist:
   an arm with an offset wrist (a UR5, say) needs a different derivation.
-- **Dynamics, with assumed friction and no gearbox.** The mass matrix, the velocity term and gravity
+- **Dynamics, with assumed friction and an assumed gearbox.** The mass matrix, the velocity term and gravity
   are there, so a move's torque can be checked against the limits and `timing --torque` reports the
   time scale at which a move fits them. `--friction` and `--friction-viscous` add Coulomb and
   viscous friction sized against each joint's own limit, off by default: they are assumptions, and
   on the move above 2% of the limit costs 16% more time, 5% costs 69%. `--motor-curve` makes the available torque fall with joint speed,
   the way a real motor's does, using stall torque = the joint limit and no-load speed = the speed
   limit: both are assumptions, and they are the most favourable curve the limits allow, so the time
-  it reports is a floor. There is still no gearbox, no thermal limit and no controller, and the
-  friction terms are not measured either.
+  it reports is a floor. The gearbox is a knob rather than an absence: `armlab gearbox` puts the
+  rotor's inertia through the reduction (N^2 on the diagonal) and the mesh's efficiency into the
+  torque, both assumed, and on the move above a 50:1 gearbox with a 0.0001 kg m^2 rotor takes it from
+  1.66 to 2.33 times the speed-limited time while an 85% mesh cannot be paid for at any pace. There
+  is still no thermal limit and no controller, and the friction terms are not measured either.
   A move that fits is not yet a move a real drive can track.
 - **The inertias are as assumed as the masses.** Each link is a slender rod of its own length about
   its centre of mass, and the two wrist bodies are lumps. Nothing was measured.
@@ -1157,6 +1160,55 @@ measuring friction on a joint whose problem is speed.
 Both friction terms are assumptions, like the masses and the limits, and they default to zero so
 every number elsewhere in this README is unchanged.
 
+### What a gearbox costs the same move
+
+Every number above is an arm with no gearbox, which is not how an arm is built: a servo's rotor turns
+through a reduction, and two things come back through it. The rotor is felt at the joint as the ratio
+squared times its own inertia - it turns with the joint whatever the arm is doing, so it lands on the
+mass matrix diagonal and nowhere else - and the mesh loses a fraction of the torque, so the motor
+delivers the joint torque divided by the efficiency. `gearbox` prices both on the same move the rest of
+this section uses, with a 0.0001 kg m^2 rotor and an 85% mesh, both assumed:
+
+```bash
+python3 -m armlab gearbox --write results/gearbox.json
+```
+
+```
+The same move with a gearbox: 0.0001 kg m^2 of rotor behind each joint, mesh efficiency 85%.
+
+| gear ratio | rotor felt at each joint | against joint 1's own inertia | time, inertia only | time, inertia and mesh |
+| --- | --- | --- | --- | --- |
+| 10:1 | 0.0100 kg m^2 | 0.02x | 1.68x, 0.786 s | no fit: 109% of joint 2 at 12x the time |
+| 50:1 | 0.2500 kg m^2 | 0.46x | 2.33x, 1.087 s | no fit: 109% of joint 2 at 12x the time |
+| 100:1 | 1.0000 kg m^2 | 1.84x | 3.71x, 1.732 s | no fit: 110% of joint 2 at 12x the time |
+
+Without a gearbox the same move needs 1.66 times the speed-limited time (0.772 s). The rotor
+is felt at every joint as the ratio squared times its own inertia, so at 50:1 it is 0.46
+times what the arm itself has at joint 1 - half the whole arm, in one number - and the move
+goes to 2.33 times the time (1.087 s). The wrist is worse: this arm's wrist bodies are lumps
+of a few grams, so the same rotor is 1202 times the inertia joint 6 has to move, which is
+the honest reason a real wrist is geared and this model's is not.
+
+The mesh is the part slowing down cannot pay for. With 85% efficiency the motor delivers the
+joint torque divided by it, and at the slowest pace this sweeps (12 times the time) the pose
+itself still needs 93% of joint 2's limit, so the 18% the mesh adds takes it to 110% and no
+further slowing helps: the pose has to be held whatever the speed. That is the same gravity
+floor the friction section runs into from the other side.
+```
+
+The inertia is the loud one. At 50:1 the rotor is 0.25 kg m^2 at every joint, which is 0.46 times
+everything the arm itself has at joint 1 - half the whole arm, in a single number - and the move goes
+from 1.66 times the speed-limited time to 2.33. At 100:1 the rotor alone is twice joint 1's inertia
+and the move nearly quadruples. This is why a real arm's gearbox is not a detail you leave out of a
+dynamics model, and why the wrist number in this repository is a fiction: joint 6's own inertia is
+0.0002 kg m^2, so the same rotor is 1200 times what that joint has to move.
+
+The mesh is the part that cannot be bought back with time. Slowing a move divides the inertial torque
+by the square of the slow-down factor and leaves the gravity torque alone, so at 12 times the time the
+pose itself still needs 93% of joint 2's limit; the 18% the mesh adds takes that to 110%, and no pace
+fixes it. A move that fits the flat limits can be a move this drive cannot make, for a reason that has
+nothing to do with how fast it goes.
+
 ## Reproduce it
 
 ```bash
@@ -1176,14 +1228,15 @@ python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
-python3 tests/test_armlab.py     # 94 tests, no pytest needed
+python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
+python3 tests/test_armlab.py     # 96 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
 python3 tools/make_screenshot.py # re-capture results/demo_screenshot.png (needs headless Chrome)
 ```
 
-The benchmark takes about 25 seconds and needs numpy and matplotlib, nothing else. `make_figures.py` now spends about 35 seconds of its run on the stroke sweep, which is the one figure that is a computation rather than a redraw.
+The benchmark takes about 25 seconds and needs numpy and matplotlib, nothing else. `make_figures.py` now spends about 35 seconds of its run on the stroke sweep, which is the one figure that is a computation rather than a redraw. `armlab gearbox` spends about 30 seconds on its bisections, which is what it costs to price the rotor's inertia and the mesh's efficiency separately instead of quoting one number for both.
 
 Three rows of that list are this machine's and not the code's: `closed form per solve`, `numeric per
 solve` and `Levenberg-Marquardt per solve` in `results/bench.md` are measured timings, so step 1

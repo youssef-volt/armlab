@@ -15,6 +15,8 @@ Masses, centres of mass and torque limits are **assumed**, chosen to be plausibl
 of this size. Nothing here is measured, and there is no inertia, no velocity term and no
 friction: this is holding still, not moving.
 """
+import textwrap
+
 import numpy as np
 
 from . import robot as rb
@@ -179,7 +181,8 @@ def _jacobians(q, point, carrier):
     return Jv, Jw
 
 
-def inertia_matrix(q, masses=None, payload_kg=0.0, with_link_inertia=True):
+def inertia_matrix(q, masses=None, payload_kg=0.0, with_link_inertia=True,
+                   rotor_inertia_kgm2=0.0, gear_ratio=1.0):
     """Joint-space mass matrix M(q): the kinetic energy is 0.5 qd^T M qd.
 
     Sum of Jv^T m Jv (a point mass on every centre of mass) and Jw^T (R I R^T) Jw (the link's
@@ -192,6 +195,10 @@ def inertia_matrix(q, masses=None, payload_kg=0.0, with_link_inertia=True):
         M += link["mass"] * (Jv.T @ Jv)
         if with_link_inertia:
             M += Jw.T @ link["inertia_world"] @ Jw
+    # a rotor behind a gearbox is felt at the joint as N^2 times its own inertia, and it turns with
+    # that joint whatever the arm is doing, so it lands on the diagonal and nowhere else
+    if rotor_inertia_kgm2:
+        M += np.eye(6) * (gear_ratio * gear_ratio * rotor_inertia_kgm2)
     return 0.5 * (M + M.T)
 
 
@@ -237,12 +244,14 @@ def potential_gradient(q, masses=None, payload_kg=0.0):
     return -gravity_torque(q, masses, payload_kg)
 
 
-def inverse_dynamics(q, qd, qdd, masses=None, payload_kg=0.0):
+def inverse_dynamics(q, qd, qdd, masses=None, payload_kg=0.0, rotor_inertia_kgm2=0.0,
+                     gear_ratio=1.0):
     """Actuator torque for a motion: M(q) qdd + C(q, qd) qd + dP/dq."""
     q = np.asarray(q, dtype=float)
     qd = np.asarray(qd, dtype=float)
     qdd = np.asarray(qdd, dtype=float)
-    M = inertia_matrix(q, masses, payload_kg)
+    M = inertia_matrix(q, masses, payload_kg, rotor_inertia_kgm2=rotor_inertia_kgm2,
+                       gear_ratio=gear_ratio)
     return M @ qdd + coriolis(q, qd, masses, payload_kg) + potential_gradient(q, masses, payload_kg)
 
 
@@ -293,7 +302,8 @@ def motor_torque_available(qd, motor):
     return np.maximum(stall * (1.0 - frac), 1e-3 * stall)
 
 
-def _peak_usage(ts, qs, payload_kg, limits, motor=None, friction=None):
+def _peak_usage(ts, qs, payload_kg, limits, motor=None, friction=None,
+                rotor_inertia_kgm2=0.0, gear_ratio=1.0, gearbox_efficiency=1.0):
     """Peak torque and per-joint usage of the limits on a sampled trajectory.
 
     With ``motor`` the usage is against the torque still available at that joint's speed rather
@@ -302,7 +312,9 @@ def _peak_usage(ts, qs, payload_kg, limits, motor=None, friction=None):
     """
     qd = np.gradient(qs, ts, axis=0)
     qdd = np.gradient(qd, ts, axis=0)
-    taus = np.asarray([inverse_dynamics(qs[i], qd[i], qdd[i], payload_kg=payload_kg)
+    taus = np.asarray([inverse_dynamics(qs[i], qd[i], qdd[i], payload_kg=payload_kg,
+                                        rotor_inertia_kgm2=rotor_inertia_kgm2,
+                                        gear_ratio=gear_ratio)
                        for i in range(len(ts))])
     need = np.abs(taus)
     if friction is not None:
@@ -313,6 +325,10 @@ def _peak_usage(ts, qs, payload_kg, limits, motor=None, friction=None):
                                                      DEFAULT_FRICTION_VISCOUS_FRAC_PER_RAD_S))
                         for i in range(len(ts))])
         need = need + np.abs(f)
+    if gearbox_efficiency and gearbox_efficiency != 1.0:
+        # the motor is on the far side of the gearbox, so it delivers the joint torque divided by
+        # the efficiency: the difference is heat in the mesh, not motion at the joint
+        need = need / gearbox_efficiency
     if motor is None:
         use = need / limits
     else:
@@ -321,7 +337,8 @@ def _peak_usage(ts, qs, payload_kg, limits, motor=None, friction=None):
 
 
 def time_scale_for_torque(q0, q1, payload_kg=0.0, limits=None, samples=101,
-                          k_hi=12.0, iters=12, motor=None, friction=None):
+                          k_hi=12.0, iters=12, motor=None, friction=None,
+                          rotor_inertia_kgm2=0.0, gear_ratio=1.0, gearbox_efficiency=1.0):
     """Smallest multiple of the speed-limited time at which the move also fits the torques.
 
     Slowing a move by a factor k divides every joint speed by k and every acceleration by k^2, so
@@ -341,13 +358,19 @@ def time_scale_for_torque(q0, q1, payload_kg=0.0, limits=None, samples=101,
                          samples=samples)
         ts = np.asarray(mv["t"], dtype=float)
         qs = np.asarray(mv["q"], dtype=float)
-        peak, use, _ = _peak_usage(ts, qs, payload_kg, limits, motor=motor, friction=friction)
+        peak, use, _ = _peak_usage(ts, qs, payload_kg, limits, motor=motor, friction=friction,
+                                   rotor_inertia_kgm2=rotor_inertia_kgm2,
+                                   gear_ratio=gear_ratio,
+                                   gearbox_efficiency=gearbox_efficiency)
         return mv, float(np.max(use)), int(np.argmax(np.max(use, axis=0)))
 
     mv1, usage1, worst1 = at(1.0)
     out = {
         "motor_curve": motor is not None,
         "friction": dict(friction) if friction is not None else None,
+        "gear_ratio": float(gear_ratio),
+        "rotor_inertia_kgm2": float(rotor_inertia_kgm2),
+        "gearbox_efficiency": float(gearbox_efficiency),
         "duration_speed_limited_s": float(base["duration_s"]),
         "payload_kg": float(payload_kg),
         "limits": limits.tolist(),
@@ -362,7 +385,8 @@ def time_scale_for_torque(q0, q1, payload_kg=0.0, limits=None, samples=101,
     lo, hi = 1.0, float(k_hi)
     mv_hi, usage_hi, worst_hi = at(hi)
     if usage_hi > 1.0:
-        out.update({"scale": None, "duration_s": None, "usage": usage_hi, "fits": False,
+        out.update({"scale": None, "duration_s": None, "usage": usage_hi,
+                    "worst_joint": worst_hi + 1, "fits": False,
                     "note": "does not fit the torque limits even at %g times the time" % k_hi})
         return out
     best = (hi, mv_hi, usage_hi, worst_hi)
@@ -424,3 +448,105 @@ def torque_along_move(q0, q1, samples=101, payload_kg=0.0, limits=None, motor=No
             "worst_joint_speed_rad_s": worst_speed,
             "samples": [{"t": float(ts[i]), "torque": taus[i], "usage": usage[i]}
                         for i in range(len(ts))]}
+
+
+#: a plausible rotor for a servo of this size, kg m^2. Assumed, like everything else here.
+ROTOR_INERTIA_KGM2 = 1.0e-4
+
+#: a plausible spur or planetary mesh efficiency. Assumed, and it is the optimistic end: a
+#: multi-stage planetary at a high ratio loses more than this.
+GEARBOX_EFFICIENCY = 0.85
+
+
+def gearbox_effect(q0, q1, payload_kg=0.0, rotor_inertia_kgm2=ROTOR_INERTIA_KGM2,
+                   ratios=(10.0, 50.0, 100.0), efficiency=GEARBOX_EFFICIENCY, samples=41,
+                   k_hi=12.0):
+    """What putting a gearbox between the motor and the joint does to the same move.
+
+    Two things arrive with a gearbox and neither is free. The rotor turns N times faster than the
+    joint, so its inertia is felt at the joint as N^2 times its own: that term lands on the mass
+    matrix diagonal and nowhere else, because the rotor turns with the joint whatever the arm is
+    doing. And the mesh loses a fraction of the torque, so the motor delivers the joint torque
+    divided by the efficiency. The rows separate the two: inertia only, then both together.
+
+    Slowing the move down buys the inertia back - it falls as 1/k^2 - and does not buy the
+    efficiency back at all, because the pose has to be held whatever the pace. A row that has no
+    time scale says which joint and how much of it is left when the move is already slow.
+    """
+    q0 = np.asarray(q0, dtype=float)
+    q1 = np.asarray(q1, dtype=float)
+    q_ref = 0.5 * (q0 + q1)
+    diag = np.diag(inertia_matrix(q_ref, payload_kg=payload_kg))
+    plain = time_scale_for_torque(q0, q1, payload_kg=payload_kg, samples=samples)
+    rows = []
+    for ratio in ratios:
+        reflected = ratio * ratio * rotor_inertia_kgm2
+        inertia_only = time_scale_for_torque(
+            q0, q1, payload_kg=payload_kg, samples=samples, k_hi=k_hi,
+            rotor_inertia_kgm2=rotor_inertia_kgm2, gear_ratio=ratio, gearbox_efficiency=1.0)
+        both = time_scale_for_torque(
+            q0, q1, payload_kg=payload_kg, samples=samples, k_hi=k_hi,
+            rotor_inertia_kgm2=rotor_inertia_kgm2, gear_ratio=ratio,
+            gearbox_efficiency=efficiency)
+        rows.append({"ratio": ratio, "reflected_kgm2": reflected,
+                     "share_of_base": float(reflected / max(diag[0], 1e-12)),
+                     "share_at_wrist": float(reflected / max(diag[-1], 1e-12)),
+                     "scale_inertia_only": inertia_only["scale"],
+                     "duration_inertia_only_s": inertia_only["duration_s"],
+                     "usage_inertia_only": inertia_only["usage"],
+                     "worst_joint_inertia_only": inertia_only["worst_joint"],
+                     "scale": both["scale"], "duration_s": both["duration_s"],
+                     "usage": both["usage"], "worst_joint": both["worst_joint"]})
+    return {"payload_kg": float(payload_kg), "rotor_inertia_kgm2": float(rotor_inertia_kgm2),
+            "efficiency": float(efficiency), "k_hi": float(k_hi),
+            "own_inertia_kgm2": diag.tolist(),
+            "scale_without_gearbox": plain["scale"],
+            "usage_without_gearbox": plain["usage"],
+            "duration_without_gearbox_s": plain["duration_s"], "rows": rows}
+
+
+def _scale_cell(scale, duration, usage, worst_joint, k_hi):
+    if scale is None:
+        return "no fit: %.0f%% of joint %d at %gx the time" % (100.0 * usage, worst_joint, k_hi)
+    return "%.2fx, %.3f s" % (scale, duration)
+
+
+def gearbox_markdown(eff):
+    lines = ["The same move with a gearbox: %.4f kg m^2 of rotor behind each joint, mesh efficiency "
+             "%.0f%%." % (eff["rotor_inertia_kgm2"], 100.0 * eff["efficiency"]), "",
+             "| gear ratio | rotor felt at each joint | against joint 1's own inertia | time, inertia "
+             "only | time, inertia and mesh |",
+             "| --- | --- | --- | --- | --- |"]
+    for r in eff["rows"]:
+        lines.append("| %g:1 | %.4f kg m^2 | %.2fx | %s | %s |" % (
+            r["ratio"], r["reflected_kgm2"], r["share_of_base"],
+            _scale_cell(r["scale_inertia_only"], r["duration_inertia_only_s"],
+                        r["usage_inertia_only"], r["worst_joint_inertia_only"], eff["k_hi"]),
+            _scale_cell(r["scale"], r["duration_s"], r["usage"], r["worst_joint"], eff["k_hi"])))
+    mid = eff["rows"][len(eff["rows"]) // 2]
+    lines.append("")
+    lines.append(textwrap.fill(
+        "Without a gearbox the same move needs %.2f times the speed-limited time (%.3f s). The rotor "
+        "is felt at every joint as the ratio squared times its own inertia, so at %g:1 it is %.2f "
+        "times what the arm itself has at joint 1 - half the whole arm, in one number - and the move "
+        "goes to %s. The wrist is worse: this arm's wrist bodies are lumps of a few grams, so the same "
+        "rotor is %.0f times the inertia joint 6 has to move, which is the honest reason a real wrist "
+        "is geared and this model's is not."
+        % (eff["scale_without_gearbox"], eff["duration_without_gearbox_s"], mid["ratio"],
+           mid["share_of_base"],
+           "%.2f times the time (%.3f s)" % (mid["scale_inertia_only"],
+                                             mid["duration_inertia_only_s"])
+           if mid["scale_inertia_only"] is not None else "no time at all",
+           mid["share_at_wrist"]), width=92))
+    lines.append("")
+    last = eff["rows"][-1]
+    pose_share = 100.0 * last["usage"] * eff["efficiency"]
+    lines.append(textwrap.fill(
+        "The mesh is the part slowing down cannot pay for. With %.0f%% efficiency the motor delivers "
+        "the joint torque divided by it, and at the slowest pace this sweeps (%g times the time) the "
+        "pose itself still needs %.0f%% of joint %d's limit, so the %.0f%% the mesh adds takes it to "
+        "%.0f%% and no further slowing helps: the pose has to be held whatever the speed. That is the "
+        "same gravity floor the friction section runs into from the other side."
+        % (100.0 * eff["efficiency"], eff["k_hi"], pose_share, last["worst_joint"],
+           100.0 * (1.0 / eff["efficiency"] - 1.0), 100.0 * last["usage"]), width=92))
+    return "\n".join(lines)

@@ -1,0 +1,61 @@
+{
+ "payload_kg": 1.2,
+ "rotor_inertia_kgm2": 0.0001,
+ "efficiency": 0.85,
+ "k_hi": 12.0,
+ "own_inertia_kgm2": [
+  0.5430383368919274,
+  0.5678346982826311,
+  0.11114147991505928,
+  0.0005218002052374782,
+  0.008527999999999996,
+  0.000208
+ ],
+ "scale_without_gearbox": 1.6552734375,
+ "usage_without_gearbox": 0.9997949643269227,
+ "duration_without_gearbox_s": 0.7724609375,
+ "rows": [
+  {
+   "ratio": 10.0,
+   "reflected_kgm2": 0.01,
+   "share_of_base": 0.018414906132106373,
+   "share_at_wrist": 48.07692307692308,
+   "scale_inertia_only": 1.684814453125,
+   "duration_inertia_only_s": 0.7862467447916666,
+   "usage_inertia_only": 0.9999839520182534,
+   "worst_joint_inertia_only": 2,
+   "scale": null,
+   "duration_s": null,
+   "usage": 1.0903133814271986,
+   "worst_joint": 2
+  },
+  {
+   "ratio": 50.0,
+   "reflected_kgm2": 0.25,
+   "share_of_base": 0.4603726533026593,
+   "share_at_wrist": 1201.923076923077,
+   "scale_inertia_only": 2.329345703125,
+   "duration_inertia_only_s": 1.0870279947916668,
+   "usage_inertia_only": 0.9999589284306031,
+   "worst_joint_inertia_only": 2,
+   "scale": null,
+   "duration_s": null,
+   "usage": 1.0919473683553031,
+   "worst_joint": 2
+  },
+  {
+   "ratio": 100.0,
+   "reflected_kgm2": 1.0,
+   "share_of_base": 1.8414906132106372,
+   "share_at_wrist": 4807.692307692308,
+   "scale_inertia_only": 3.71240234375,
+   "duration_inertia_only_s": 1.7324544270833333,
+   "usage_inertia_only": 0.9999021380867846,
+   "worst_joint_inertia_only": 2,
+   "scale": null,
+   "duration_s": null,
+   "usage": 1.09705357750563,
+   "worst_joint": 2
+  }
+ ]
+}

@@ -123,6 +123,24 @@ def cmd_timing(args):
     return r
 
 
+def cmd_gearbox(args):
+    """What a gearbox between the motor and the joint costs the same move."""
+    q0 = np.array(args.move[:6], dtype=float)
+    q1 = np.array(args.move[6:], dtype=float)
+    eff = dynamics.gearbox_effect(q0, q1, payload_kg=args.payload,
+                                  rotor_inertia_kgm2=args.rotor_inertia,
+                                  ratios=tuple(args.ratios), efficiency=args.efficiency,
+                                  samples=args.samples)
+    if args.write:
+        with open(args.write, "w") as fh:
+            json.dump(eff, fh, indent=1)
+    if args.json:
+        print(json.dumps(eff, indent=1))
+        return eff
+    print(dynamics.gearbox_markdown(eff))
+    return eff
+
+
 def cmd_dyn(args):
     """Torque along a move: inertia and velocity, not just gravity."""
     if args.move:
@@ -591,6 +609,22 @@ def main(argv=None):
                    help="viscous friction as a fraction of each joint's limit per rad/s (assumed)")
     d.add_argument("--json", action="store_true")
     d.set_defaults(func=cmd_dyn)
+    gb = sub.add_parser("gearbox", help="what a gearbox between the motor and the joint costs")
+    gb.add_argument("--move", type=float, nargs=12, metavar="Q",
+                    default=[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.6, -0.5, 0.7, 0.4, -0.3, 0.5],
+                    help="twelve numbers: start pose then end pose (defaults to the README's move)")
+    gb.add_argument("--payload", type=float, default=1.2)
+    gb.add_argument("--rotor-inertia", type=float, default=dynamics.ROTOR_INERTIA_KGM2,
+                    help="rotor inertia behind each joint, kg m^2 (assumed)")
+    gb.add_argument("--ratios", type=float, nargs="+", default=[10.0, 50.0, 100.0],
+                    help="gear ratios to compare")
+    gb.add_argument("--efficiency", type=float, default=dynamics.GEARBOX_EFFICIENCY,
+                    help="mesh efficiency, 0 to 1 (assumed)")
+    gb.add_argument("--samples", type=int, default=41)
+    gb.add_argument("--write", metavar="PATH",
+                    help="save the numbers the table is built from, e.g. results/gearbox.json")
+    gb.add_argument("--json", action="store_true")
+    gb.set_defaults(func=cmd_gearbox)
     pa = sub.add_parser("path", help="follow a Cartesian line or circle through the solver")
     pa.add_argument("--line", type=float, nargs=6, metavar="XYZ")
     pa.add_argument("--circle", type=float, nargs=4, metavar="XYZR")
