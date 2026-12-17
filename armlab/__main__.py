@@ -281,6 +281,23 @@ def cmd_sweep(args):
     return r
 
 
+def cmd_smooth(args):
+    """The same move as a trapezoid and as jerk-limited S-curves."""
+    q0 = np.array(args.q[:6], dtype=float)
+    q1 = np.array(args.q[6:], dtype=float)
+    rep = timing.smoothing(q0, q1, jerks=tuple(args.jerks))
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return rep
+    print(textwrap.fill(
+        "The same joint-space move, timed as a trapezoid and as jerk-limited S-curves. Speed and "
+        "acceleration limits are the package defaults; the jerk limit is per joint, in rad/s3.",
+        width=92))
+    print()
+    print(timing.smoothing_markdown(rep))
+    return rep
+
+
 def cmd_collide(args):
     """Clearances for one pose, or how much of the reachable set survives collision checking."""
     if args.thickness_sweep:
@@ -520,6 +537,13 @@ def main(argv=None):
     s.add_argument("--seed", type=float, nargs=6, metavar="q", help="preferred branch")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_solve)
+
+    sm = sub.add_parser("smooth", help="the same move as a trapezoid and as jerk-limited S-curves")
+    sm.add_argument("q", type=float, nargs=12, help="q0 (six angles) then q1 (six angles), rad")
+    sm.add_argument("--jerks", type=float, nargs="+", default=[40.0, 80.0, 160.0, 320.0],
+                    help="jerk limits to compare, rad/s3")
+    sm.add_argument("--json", action="store_true")
+    sm.set_defaults(func=cmd_smooth)
 
     t = sub.add_parser("timing", help="time a joint move against speed and acceleration limits")
     t.add_argument("q0", type=float, nargs=6, metavar="q0")

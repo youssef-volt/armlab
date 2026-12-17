@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-92%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-94%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1044,7 +1044,9 @@ forward kinematics says.
   reaches 38.5% of the window against 35.5%, so the map moves rather than shrinks. A task that has to
   arrive at an angle needs its own map.
 - **Timing is one machine, one run.** The closed-form figure is per solve of all eight branches; the
-  numeric figure includes the line search. The ratio is what matters, not the absolute numbers.
+  numeric figure includes the line search. The ratio is what matters, not the absolute numbers. The trapezoid the timing table quotes is the
+  fastest a rest-to-rest move can be under a speed and acceleration limit; `smooth` prices the jerk
+  limit on top (0.467 s as a trapezoid, 0.529 s at 320 rad/s3 of jerk, 1.171 s at 40).
 - **Joint zero offsets are a bias, not noise.** `armlab offsets` prices them (1.24 mm median at
   0.1 degrees on every joint). `--joint` reports orientation as well as position, and `armlab
   calibrate` prices what measuring the tool at a few poses buys back: 1.24 mm to 2 um from three
@@ -1059,6 +1061,40 @@ forward kinematics says.
   `--path` puts the same number on a whole path (0.23 mm median, 0.48 mm worst on the circle).
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there.
+
+### What a smoother profile costs the same move
+
+The timing above steps the acceleration straight to its limit, which no real drive does: it ramps the
+acceleration, and the ramp is jerk. `smooth` times the same move both ways at four jerk limits:
+
+```bash
+python3 -m armlab smooth 0 0 0 0 0 0   0.6 -0.5 0.7 0.4 -0.3 0.5
+```
+
+```
+The same joint-space move, timed as a trapezoid and as jerk-limited S-curves. Speed and
+acceleration limits are the package defaults; the jerk limit is per joint, in rad/s3.
+
+| jerk limit (rad/s3) | move time | against the trapezoid | peak path speed |
+| --- | --- | --- | --- |
+| 40 | 1.171 s | +150.9% | 1.708 |
+| 80 | 0.762 s | +63.4% | 2.623 |
+| 160 | 0.592 s | +26.8% | 3.333 |
+| 320 | 0.529 s | +13.4% | 3.333 |
+
+The same joint move, timed twice: once as a trapezoid (acceleration steps straight to its
+limit) and once as a symmetric S-curve that ramps the acceleration at the jerk limit. The
+trapezoid takes 0.467 s. At 40 rad/s3 of jerk the move takes 1.171 s (+150.9%) and at 320 it
+takes 0.529 s (+13.4%). The cost does not go to zero as the jerk limit rises - it converges
+on the trapezoid from above, because the acceleration ramp still has to be paid for - and at
+the tight end the profile is slow enough to be triangular, so the speed limit is never
+reached: 1.708 against a limit of 3.333.
+```
+
+The trapezoid is 0.467 s; the S-curve at 320 rad/s3 is 13% slower and at 40 rad/s3 it is two and a
+half times slower, because a tight jerk limit cannot reach the speed limit on a move this short. The
+cost does not vanish as the jerk limit rises - the acceleration ramp is still paid for - so a timing
+table that quotes the trapezoid is quoting a floor, the same way the flat torque limit is a floor.
 
 ### What a real motor curve costs the same move
 
@@ -1139,7 +1175,7 @@ python3 -m armlab collide --sweep --poses 2000
 python3 -m armlab sweep --nx 49 --nz 31
 python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # the export, checked against the model
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
-python3 tests/test_armlab.py     # 92 tests, no pytest needed
+python3 tests/test_armlab.py     # 94 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
@@ -1168,7 +1204,7 @@ armlab/collision.py        capsule clearances: self-collision, the floor, and th
 armlab/bench.py            the measurements: round trip, seeds, reachability, singularity, timing
 armlab/pathsweep.py        the path layer at scale: sweep a stroke over a slice and count
 armlab/urdf.py             the same six-joint chain as a URDF, with the file checked against the model
-armlab/__main__.py         CLI: fk, solve, bench, reach, timing, torque, dyn, path, sweep, collide, urdf,
+armlab/__main__.py         CLI: fk, solve, bench, reach, timing, smooth, torque, dyn, path, sweep, collide, urdf,
                            calibrate, offsets, encoder
 demo/engine.js             the same kinematics in JavaScript, used by the page
 demo/index.html            the interactive page, no build step

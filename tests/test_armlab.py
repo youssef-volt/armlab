@@ -874,6 +874,29 @@ def test_the_readme_orientation_block_is_the_commands_own_output():
     assert "```\n" + out.rstrip("\n") + "\n```" in text
 
 
+def test_a_jerk_limit_costs_time_and_the_cost_falls_with_the_limit():
+    """An S-curve is slower than the trapezoid, and converges on it as the jerk limit rises."""
+    from armlab import timing
+    q0 = [0.0] * 6
+    q1 = [0.6, -0.5, 0.7, 0.4, -0.3, 0.5]
+    rep = timing.smoothing(q0, q1, jerks=(40.0, 3200.0))
+    slow, fast = rep["rows"]
+    assert slow["duration_s"] > 1.5 * rep["duration_trapezoid_s"], slow
+    assert rep["duration_trapezoid_s"] < fast["duration_s"] < 1.1 * rep["duration_trapezoid_s"], fast
+    assert slow["v_peak_path"] < rep["v_limit_path"], slow
+    assert fast["over_trapezoid_pct"] < 5.0, fast
+
+
+def test_the_readme_smoothing_block_is_the_commands_own_output():
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-m", "armlab", "smooth", "0", "0", "0", "0", "0", "0",
+                          "0.6", "-0.5", "0.7", "0.4", "-0.3", "0.5"],
+                         cwd=root, capture_output=True, text=True, check=True).stdout
+    text = open(os.path.join(root, "README.md")).read()
+    assert "```\n" + out.rstrip("\n") + "\n```" in text
+
+
 def test_the_readme_code_fences_are_balanced():
     """An unclosed fence swallows the rest of the page, which happened once while editing a table."""
     from pathlib import Path

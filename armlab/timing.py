@@ -18,6 +18,7 @@ otherwise slow move decides the timing. Everything here is kinematics: no torque
 no gravity. A move that respects these limits can still be impossible for the motor.
 """
 import math
+import textwrap
 
 import numpy as np
 
@@ -46,6 +47,79 @@ def trapezoid(distance, vmax, amax):
     t_flat = (distance - 2 * d_acc) / vmax
     return {"t_acc": t_acc, "t_flat": t_flat, "t_total": 2 * t_acc + t_flat,
             "v_peak": vmax, "triangular": False}
+
+
+def scurve(distance, vmax, amax, jmax):
+    """Rest-to-rest move under speed, acceleration and jerk limits, as a symmetric S-curve.
+
+    The acceleration cannot step: it ramps at ``jmax`` for ``amax / jmax`` seconds at each end of
+    each acceleration phase. The peak speed therefore needs a longer acceleration phase than the
+    trapezoid's, ``vmax / amax + amax / jmax``, and that extra time is what a smoother profile costs.
+    A move too short to reach the speed limit is triangular in the same way.
+    """
+    if distance <= 0:
+        return {"t_total": 0.0, "v_peak": 0.0, "triangular": True, "t_acc": 0.0, "t_flat": 0.0}
+    if vmax <= 0 or amax <= 0 or jmax <= 0:
+        raise ValueError("speed, acceleration and jerk limits must be positive")
+    tj = amax / jmax
+    t_acc = vmax / amax + tj
+    d_acc = 0.5 * vmax * t_acc
+    if 2 * d_acc <= distance:
+        t_flat = (distance - 2 * d_acc) / vmax
+        return {"t_total": 2 * t_acc + t_flat, "v_peak": vmax, "triangular": False,
+                "t_acc": t_acc, "t_flat": t_flat}
+    # triangular: the peak speed is where the two acceleration phases use the whole distance
+    a, b = 1.0 / amax, tj
+    v_peak = (-b + math.sqrt(b * b + 4.0 * a * distance)) / (2.0 * a)
+    v_peak = min(v_peak, vmax)
+    t_acc = v_peak / amax + tj
+    return {"t_total": 2 * t_acc, "v_peak": v_peak, "triangular": True,
+            "t_acc": t_acc, "t_flat": 0.0}
+
+
+def smoothing(q0, q1, jerks=(40.0, 80.0, 160.0, 320.0), vmax=None, amax=None):
+    """The same move as a trapezoid and as jerk-limited S-curves, so the smoothing cost is a number."""
+    q0 = np.asarray(q0, dtype=float)
+    q1 = np.asarray(q1, dtype=float)
+    vmax = VMAX if vmax is None else np.asarray(vmax, dtype=float)
+    amax = AMAX if amax is None else np.asarray(amax, dtype=float)
+    dq = q1 - q0
+    if not np.any(dq):
+        return {"duration_trapezoid_s": 0.0, "rows": []}
+    with np.errstate(divide="ignore"):
+        v_s = float(np.min(np.where(np.abs(dq) > 0, vmax / np.abs(dq), np.inf)))
+        a_s = float(np.min(np.where(np.abs(dq) > 0, amax / np.abs(dq), np.inf)))
+    base = trapezoid(1.0, v_s, a_s)
+    rows = []
+    for jmax in jerks:
+        prof = scurve(1.0, v_s, a_s, jmax)
+        rows.append({"jerk_path": jmax, "duration_s": prof["t_total"],
+                     "v_peak_path": prof["v_peak"], "triangular": prof["triangular"],
+                     "over_trapezoid_pct": 100.0 * (prof["t_total"] / base["t_total"] - 1.0)})
+    return {"duration_trapezoid_s": base["t_total"], "v_peak_path": base["v_peak"],
+            "v_limit_path": v_s, "a_limit_path": a_s, "rows": rows}
+
+
+def smoothing_markdown(rep):
+    lines = ["| jerk limit (rad/s3) | move time | against the trapezoid | peak path speed |",
+             "| --- | --- | --- | --- |"]
+    for r in rep["rows"]:
+        lines.append("| %.0f | %.3f s | %+.1f%% | %.3f |"
+                     % (r["jerk_path"], r["duration_s"], r["over_trapezoid_pct"], r["v_peak_path"]))
+    first, last = rep["rows"][0], rep["rows"][-1]
+    lines.append("")
+    lines.append(textwrap.fill(
+        "The same joint move, timed twice: once as a trapezoid (acceleration steps straight to its "
+        "limit) and once as a symmetric S-curve that ramps the acceleration at the jerk limit. The "
+        "trapezoid takes %.3f s. At %.0f rad/s3 of jerk the move takes %.3f s (%+.1f%%) and at %.0f "
+        "it takes %.3f s (%+.1f%%). The cost does not go to zero as the jerk limit rises - it "
+        "converges on the trapezoid from above, because the acceleration ramp still has to be paid "
+        "for - and at the tight end the profile is slow enough to be triangular, so the speed limit "
+        "is never reached: %.3f against a limit of %.3f."
+        % (rep["duration_trapezoid_s"], first["jerk_path"], first["duration_s"],
+           first["over_trapezoid_pct"], last["jerk_path"], last["duration_s"],
+           last["over_trapezoid_pct"], first["v_peak_path"], rep["v_limit_path"]), width=92))
+    return "\n".join(lines)
 
 
 def _s_of_t(t, prof, distance):
