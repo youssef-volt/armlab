@@ -870,9 +870,10 @@ it is one slice of it, and a tool that has to arrive at an angle sees a differen
 ```
 
 Pitching the tool does not shrink the reachable set, it moves it: the window gains cells and loses
-others, and at 90 degrees 89.0% of the down-facing cells survive while the total is larger. So a
-number like "37% of the slice" is a statement about one tool orientation, and a task that has to
-arrive at an angle needs its own map rather than a discount on this one.
+others, and at 90 degrees 89.0% of the down-facing cells survive while the total is larger. So the
+37.0% in the map above is a statement about one tool orientation - and on this coarser grid the same
+orientation reads 35.5%, which is the grid, not the arm - and a task that has to arrive at an angle
+needs its own map rather than a discount on this one.
 
 ### Does the table need a thickness?
 
