@@ -1288,9 +1288,10 @@ about that. Raising the gain from 10 Hz to 40 Hz helps - 140 mm to 111 mm - and 
 gap, which is the classic reason gravity compensation is the first thing added to a robot controller
 and never the last.
 
-The computed-torque column is a floor rather than an accuracy claim, and the reason is worth keeping
-with the number: the plant it drives is the same model it inverts. Friction, a gearbox, flexibility
-and sensor noise are all absent here, and every one of them would land in that column first.
+The peak torque column is 100% for both laws and that is the plan rather than the controller: the
+move is run at the pace where joint 2 sits exactly on its limit, which is what "fits" means here, so
+both loops spend the whole move against it. A loop cannot do better than a plan that is already at
+the limit, which is the other reason the computed-torque number is a floor.
 
 ## Reproduce it
 
