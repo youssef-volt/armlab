@@ -129,6 +129,13 @@ def cmd_thermal(args):
     q = args.move if args.move else [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.6, -0.5, 0.7, 0.4, -0.3, 0.5]
     q0, q1 = q[:6], q[6:]
     text = " ".join("%g" % v for v in q)
+    if args.park:
+        rep = thermal.park_search(payload_kg=args.payload if args.payload is not None else 1.0)
+        if args.json:
+            print(json.dumps(rep, indent=1))
+            return rep
+        print(thermal.park_markdown(rep))
+        return rep
     if args.hold_table:
         hold = args.hold_pose if args.hold_pose is not None else [0.0] * 6
         rep = thermal.hold_table(q0, q1, hold,
@@ -678,6 +685,8 @@ def main(argv=None):
                     help="payloads to report, kg")
     th.add_argument("--payload", type=float, default=None,
                     help="one payload instead of the sweep: report the duty table for it")
+    th.add_argument("--park", action="store_true",
+                    help="where to leave the arm standing, if the winding's heat is what you save")
     th.add_argument("--hold-table", action="store_true",
                     help="the same move with a dwell between repetitions, which is the hot part")
     th.add_argument("--hold-pose", type=float, nargs=6, default=None,

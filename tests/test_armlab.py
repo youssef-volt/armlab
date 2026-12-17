@@ -1314,5 +1314,25 @@ def test_a_dwell_cools_this_cycle_rather_than_heating_it():
                                                                         rep["rows"][0]["rms_usage"])
 
 
+def test_the_readme_park_table_is_the_commands_own_output():
+    rep = thermal.park_search(payload_kg=3.0)
+    text = thermal.park_markdown(rep)
+    readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "README.md")).read()
+    assert text in readme, "the park table in the README is not what the code prints"
+
+
+def test_parking_where_the_arm_is_folded_costs_less_than_leaving_it_out():
+    # the claim: at a payload near the limit the best sampled pose is cheaper than the zero pose by
+    # enough to change the verdict, and the zero pose is not the cheapest place to stand
+    rep = thermal.park_search(payload_kg=3.0)
+    assert rep["best"]["max_usage"] < rep["zero"]["max_usage"] < rep["worst"]["max_usage"], (
+        rep["best"]["max_usage"], rep["zero"]["max_usage"], rep["worst"]["max_usage"])
+    assert rep["best"]["duty_allowed"] >= 1.0 > rep["zero"]["duty_allowed"]
+    # and the search is reproducible from its seed, which is what makes the number quotable
+    again = thermal.park_search(payload_kg=3.0)
+    assert again["best"]["pose"] == rep["best"]["pose"]
+
+
 if __name__ == "__main__":
     main()

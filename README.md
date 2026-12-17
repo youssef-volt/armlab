@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-104%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-106%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1333,6 +1333,46 @@ costs more - the held torque column is the number to check before believing a ro
 nothing about the dwell's other cost, which is time, and it holds the same assumed constants as the
 section above: 100 K rated rise, a 60 s time constant, and a torque from the same assumed masses.
 
+### Where to leave the arm standing
+
+The dwell table charges one pose. The pose is not a detail: the same payload held with the arm
+stretched costs the shoulder many times what it costs folded over the base, because gravity torque is
+a lever arm. So "park it anywhere" is a decision about which joint stays hot while the cell waits, and
+`thermal --park` samples the joint limits and scores each pose by the largest gravity torque it needs:
+
+```bash
+python3 -m armlab thermal --park --payload 3.0
+```
+
+```
+Where to leave the arm standing, 3.0 kg held: 4000 poses sampled inside the joint limits, scored by
+the largest gravity torque as a fraction of its joint's limit. Only the held torque is scored - a
+park pose also has to be collision free, and this does not check it.
+
+| pose | held torque | worst joint | duty allowed there |
+| --- | --- | --- | --- |
+| least heat | 26% | 3 | continuous |
+| zero pose | 175% | 2 | 33% |
+| most heat | 203% | 5 | 24% |
+
+Least heat at q = [2.11, 1.26, 0.50, -0.10, 1.34, -2.80],
+most at q = [-0.36, -0.44, 0.46, 1.19, 1.57, 0.57].
+```
+
+At 3 kg the difference is a factor of nearly seven: the zero pose holds the payload at 175% of the
+shoulder's limit and could only run a third of the time, while the best of the sampled poses holds it
+at 26% and is continuous. The zero pose is the arm straight out in front, which is the worst place to
+leave a loaded arm and the default every `q = [0, 0, 0, 0, 0, 0]` in this README starts from. At 1 kg
+everything is continuous and the spread is smaller, 11% to 90%, so this is a question about payloads
+near the limit and not about light ones.
+
+What the table cannot say is that the best pose is a pose you can use. It scores gravity torque alone,
+so it says nothing about whether the arm is collision free there, whether the tool is pointing
+somewhere useful, or whether the pose is reachable from the task - a pose folded over the base with the
+wrist turned in is cheap and often useless. It is also one sample of 4000 from a uniform draw inside
+the limits: the true minimum is lower than the number printed, and a different seed finds a different
+pose with about the same score.
+
 ### Following it with a loop
 
 Every timing number above is a plan. A plan is what the joints are asked for; what they do is the
@@ -1399,7 +1439,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 104 tests, no pytest needed
+python3 tests/test_armlab.py     # 106 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
