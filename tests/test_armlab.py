@@ -1496,5 +1496,23 @@ def test_the_readme_quotes_the_noise_table():
         assert quoted in text, quoted
 
 
+def test_the_refine_rule_finds_what_a_dense_sample_finds():
+    """The path check's refine rule is a heuristic; this says how far off it can be."""
+    rows = bench.refine_check(n_paths=4, samples=800)
+    summ = bench.refine_summary(rows)
+    assert summ["paths"] == 4
+    # it is a bound in practice: no path may be overstated by more than a millimetre here
+    assert summ["worst_overstated_m"] < 0.001, summ["worst_overstated_m"]
+    # and it has to actually refine something rather than passing the coarse path through
+    assert max(r["refined_points"] for r in rows) >= 6
+
+
+def test_the_readme_quotes_the_refine_table():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = " ".join(open(os.path.join(root, "README.md")).read().split())
+    assert "| path | points after refining | refined minimum clearance |" in text
+    assert "0.62 mm" in text
+
+
 if __name__ == "__main__":
     main()

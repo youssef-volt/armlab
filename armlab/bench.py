@@ -19,7 +19,7 @@ import textwrap
 
 import numpy as np
 
-from . import ik, robot as rb
+from . import ik, path, robot as rb
 
 
 def _pct(a, p):
@@ -338,6 +338,44 @@ def rotation_angle_deg(Ra, Rb):
     """The angle of the smallest rotation that takes Rb to Ra, in degrees."""
     rel = np.asarray(Ra, dtype=float)[:3, :3].T @ np.asarray(Rb, dtype=float)[:3, :3]
     return float(np.degrees(np.arccos(np.clip((np.trace(rel) - 1.0) / 2.0, -1.0, 1.0))))
+
+
+def refine_check(n_paths=12, waypoints=6, samples=1200, seed=11, refine_m=1.0, tol_m=0.0005):
+    """Does the path check's own refine rule find the tight spot a dense sample would?
+
+    ``follow(..., refine_m=...)`` splits an interval until it is shorter than the clearance at its own
+    ends, which is a heuristic on how fast clearance can change and not a proof - the Limits say so.
+    This runs random straight-line paths twice: once refined from a few waypoints, once sampled so
+    densely that the sampling is not the question, and reports every path where the refined answer
+    claims more clearance than the dense one found.
+    """
+    rng = np.random.default_rng(seed)
+    rows = []
+    for k in range(n_paths):
+        p0 = np.array([rng.uniform(0.12, 0.34), rng.uniform(-0.22, 0.22), rng.uniform(0.12, 0.40)])
+        p1 = np.array([rng.uniform(0.12, 0.34), rng.uniform(-0.22, 0.22), rng.uniform(0.12, 0.40)])
+        coarse = [p0 + (p1 - p0) * t for t in np.linspace(0.0, 1.0, waypoints)]
+        dense = [p0 + (p1 - p0) * t for t in np.linspace(0.0, 1.0, samples)]
+        ref = path.follow(coarse, refine_m=refine_m, orientation="down")
+        ref_gap = float(ref["min_clearance_m"])
+        ref_pts = len(ref["q"])
+        dense_gap = float(path.follow(dense, orientation="down")["min_clearance_m"])
+        rows.append({"path": k, "refined_points": ref_pts, "dense_points": samples,
+                     "refined_min_m": ref_gap, "dense_min_m": dense_gap,
+                     "overstated_m": ref_gap - dense_gap,
+                     "missed": bool(ref_gap - dense_gap > tol_m)})
+    return rows
+
+
+def refine_summary(rows, tol_m=0.0005):
+    missed = [r for r in rows if r["missed"]]
+    return {"paths": len(rows), "missed": len(missed),
+            "worst_overstated_m": max(r["overstated_m"] for r in rows) if rows else None,
+            "median_refined_points": float(np.median([r["refined_points"] for r in rows]))
+            if rows else None,
+            "dense_points": rows[0]["dense_points"] if rows else None,
+            "tolerance_m": tol_m,
+            "missed_paths": [r["path"] for r in missed]}
 
 
 def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed=5,

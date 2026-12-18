@@ -592,6 +592,32 @@ def cmd_offsets(args):
     return rows
 
 
+def cmd_refine(args):
+    """Does the path check's refine rule find the tight spot a dense sample finds?"""
+    rows = bench.refine_check(n_paths=args.paths, samples=args.samples)
+    summ = bench.refine_summary(rows)
+    if args.json:
+        print(json.dumps({"summary": summ, "rows": rows}, indent=1))
+        return rows
+    print("| path | points after refining | refined minimum clearance | dense minimum clearance |"
+          " refined minus dense |")
+    print("| ---: | ---: | ---: | ---: | ---: |")
+    for r in rows:
+        print("| %d | %d | %.4f m | %.4f m | %+.5f m |" % (
+            r["path"], r["refined_points"], r["refined_min_m"], r["dense_min_m"],
+            r["overstated_m"]))
+    print("")
+    print(textwrap.fill(
+        "%d random straight paths, each checked twice: once from %d waypoints with the refine rule on,"
+        " once sampled %d times. The refined check overstated the minimum clearance on %d of them by"
+        " more than %.1f mm, and its worst overstatement over all paths was %.2f mm. On clearances of"
+        " 40 to 100 mm that is well under a percent, so the heuristic is a bound in practice - but it"
+        " is still a heuristic: a path designed to a millimetre of clearance is relying on it."
+        % (summ["paths"], 6, summ["dense_points"], summ["missed"], 1000.0 * summ["tolerance_m"],
+           1000.0 * summ["worst_overstated_m"]), width=92))
+    return rows
+
+
 def cmd_bench(args):
     b = bench.run(full=not args.quick)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -846,6 +872,12 @@ def main(argv=None):
     b = sub.add_parser("bench", help="re-run the measurements and write results/")
     b.add_argument("--quick", action="store_true")
     b.set_defaults(func=cmd_bench)
+
+    rf = sub.add_parser("refine", help="whether the path check's refine rule finds what a dense sample finds")
+    rf.add_argument("--paths", type=int, default=12)
+    rf.add_argument("--samples", type=int, default=1200)
+    rf.add_argument("--json", action="store_true")
+    rf.set_defaults(func=cmd_refine)
 
     zo = sub.add_parser("offsets", help="what a wrong joint zero costs at the tool")
     zo.add_argument("--deg", type=float, nargs="+", default=[0.05, 0.1, 0.2])

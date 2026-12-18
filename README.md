@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-120%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-122%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -708,6 +708,43 @@ offset a position-only measurement cannot see - so noise and observability are s
 this table only prices the first. `calibrate --pose` is what buys the second, and its own table above
 is noise-free for the same reason this one is not.
 
+### Does the path check's refine rule actually find the tight spot?
+
+The path check samples a path, so a tight spot between two samples is invisible. `path --refine` splits
+an interval until it is shorter than the clearance at its own ends, and the Limits say plainly that
+this "bounds that gap rather than removing it - the bound is a heuristic on how fast clearance can
+change, not a proof". `armlab refine` tests the heuristic against a sampling dense enough that the
+sampling is not the question: the same random straight paths checked twice, once from six waypoints
+with the rule on and once with 1200 samples.
+
+```bash
+python3 -m armlab refine
+```
+```
+| path | points after refining | refined minimum clearance | dense minimum clearance | refined minus dense |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 6 | 0.0745 m | 0.0745 m | +0.00000 m |
+| 1 | 6 | 0.0975 m | 0.0974 m | +0.00005 m |
+| 2 | 6 | 0.0915 m | 0.0914 m | +0.00008 m |
+| 3 | 6 | 0.0647 m | 0.0647 m | +0.00000 m |
+| 4 | 6 | 0.0552 m | 0.0552 m | +0.00000 m |
+| 5 | 6 | 0.0718 m | 0.0718 m | +0.00000 m |
+| 6 | 6 | 0.0856 m | 0.0856 m | +0.00000 m |
+| 7 | 6 | 0.0851 m | 0.0845 m | +0.00062 m |
+| 8 | 11 | 0.0626 m | 0.0621 m | +0.00045 m |
+| 9 | 6 | 0.0801 m | 0.0800 m | +0.00011 m |
+| 10 | 6 | 0.0402 m | 0.0402 m | +0.00000 m |
+| 11 | 7 | 0.0412 m | 0.0412 m | +0.00000 m |
+```
+
+The refined check overstated the minimum clearance on one path in twelve by more than half a
+millimetre, and its worst overstatement anywhere was 0.62 mm, on clearances between 40 and 100 mm.
+That is well under a percent of the clearance, which is what makes the rule usable: a design margin of
+a few millimetres swamps it. It is also not zero, and the two paths it came closest to missing are the
+ones where the clearance changes fastest along the path, which is exactly the case the rule's own
+wording warns about. A path designed to a millimetre of clearance is relying on the heuristic, and
+this table is how much it is relying on it.
+
 ### What the linearised fit leaves behind
 
 `calibrate` solves `dp = J(q) doff` once, about the configurations it was given. That is a first-order
@@ -1151,7 +1188,10 @@ forward kinematics says.
   removes more than half of the strokes the floor-only slice executes: 414 of 1519 down to 188. It samples the path,
   so a gap between samples is a place a collision could hide; `path --refine` splits until every
   interval is shorter than its own clearance, which bounds that gap rather than removing it - the
-  bound is a heuristic on how fast clearance can change, not a proof.
+  bound is a heuristic on how fast clearance can change, not a proof. `armlab refine` measures the
+  heuristic against a 1200-sample path: it overstated the minimum clearance on one path in twelve by
+  0.62 mm, on clearances of 40 to 100 mm, so a design margin of a few millimetres covers it and a
+  one-millimetre margin does not.
 - **Box limits.** Real limits are not independent boxes; they are coupled by cable routing and
   self-collision. `collide --box-usage` measures the second half: with the other five joints at a
   pose the arm can be in, the shoulder keeps 79% of its own range and the elbow 82%, while the base
@@ -1673,7 +1713,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 120 tests, no pytest needed
+python3 tests/test_armlab.py     # 122 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
