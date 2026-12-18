@@ -488,24 +488,26 @@ def cmd_calibrate(args):
     if args.pose:
         return cmd_calibrate_pose(args)
     rows = bench.calibrate_offsets(angles_deg=tuple(args.deg), pose_counts=tuple(args.poses),
-                                   n=args.test_poses)
+                                   n=args.test_poses, iterations=args.iterations)
     if args.json:
         print(json.dumps(rows, indent=2))
         return rows
     print("Tool error before and after solving for the joint zero offsets from a few measured poses, "
           "on %d random in-limit configurations:" % args.test_poses)
     print()
-    print("| zero offset | poses | median before | median after | worst after | rotation after |")
-    print("| --- | --- | --- | --- | --- | --- |")
+    print("| zero offset | poses | iterations | median before | median after | worst after | rotation after |")
+    print("| --- | --- | --- | --- | --- | --- | --- |")
     for r in rows:
-        print("| %.2f deg | %d | %.3f mm | %.3f mm | %.3f mm | %.3f deg |"
-              % (r["offset_deg"], r["poses"], r["median_before_mm"], r["median_after_mm"],
-                 r["max_after_mm"], r["median_rot_after_deg"]))
+        print("| %.2f deg | %d | %d | %.3f mm | %.3f mm | %.3f mm | %.3f deg |"
+              % (r["offset_deg"], r["poses"], r.get("iterations", 0), r["median_before_mm"],
+                 r["median_after_mm"], r["max_after_mm"], r["median_rot_after_deg"]))
     print()
-    print("The fit is linearised about the measured poses and the offset is the same magnitude on all "
-          "six joints, so this is the best case for a calibration, not a worst one. The rotation "
-          "column is what a position-only calibration cannot fix: the wrist-roll offset turns the "
-          "tool without moving its origin.")
+    print("The fit solves the linearised relation dp = J doff about the measured poses; --iterations "
+          "re-linearises at the current estimate (Gauss-Newton) and is what makes a large offset "
+          "converge instead of leaving a residual. The offset is the same magnitude on all six joints "
+          "and there is no noise on the measurement, so this is still the best case for a "
+          "calibration, not a worst one. The rotation column is what a position-only calibration "
+          "cannot fix: the wrist-roll offset turns the tool without moving its origin.")
     return rows
 
 
@@ -849,6 +851,9 @@ def main(argv=None):
     ca.add_argument("--test-poses", type=int, default=200)
     ca.add_argument("--pose", action="store_true",
                     help="fit the same poses as full 6-D measurements, not points")
+    ca.add_argument("--iterations", type=int, default=0,
+                    help="re-linearise the fit this many times (Gauss-Newton); 0 is the linearised "
+                         "solve the tables were built on")
     ca.add_argument("--json", action="store_true")
     ca.set_defaults(func=cmd_calibrate)
 

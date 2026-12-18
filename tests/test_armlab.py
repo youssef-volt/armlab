@@ -1453,5 +1453,24 @@ def test_the_zero_pose_is_a_singularity_and_the_park_search_says_so():
     assert rep["n_manip"] < rep["n_free"], (rep["n_manip"], rep["n_free"])
 
 
+def test_relinearising_the_calibration_fit_is_what_fixes_a_large_zero_offset():
+    """The linearised solve is first order: at 3 deg it leaves the error it was meant to remove."""
+    linear = bench.calibrate_offsets(angles_deg=(3.0,), pose_counts=(3,), iterations=0)[0]
+    iterated = bench.calibrate_offsets(angles_deg=(3.0,), pose_counts=(3,), iterations=3)[0]
+    assert linear["median_after_mm"] > 1.0, linear["median_after_mm"]
+    assert iterated["median_after_mm"] < 0.01, iterated["median_after_mm"]
+    # and at the offsets the rest of the README uses, one linear solve is already enough
+    small = bench.calibrate_offsets(angles_deg=(0.1,), pose_counts=(3,), iterations=0)[0]
+    assert small["median_after_mm"] < 0.01, small["median_after_mm"]
+
+
+def test_the_readme_quotes_the_iterated_calibration_table():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = " ".join(open(os.path.join(root, "README.md")).read().split())
+    linear = bench.calibrate_offsets(angles_deg=(3.0,), pose_counts=(3,), iterations=0)[0]
+    assert "%.3f mm" % linear["median_after_mm"] in text, linear["median_after_mm"]
+    assert "3 deg and three poses the linearised fit leaves 2.2 mm" in text
+
+
 if __name__ == "__main__":
     main()

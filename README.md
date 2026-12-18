@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-116%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-118%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -667,6 +667,40 @@ are comparable in one least-squares problem. The weight sets the conditioning, n
 the residual is consistent - the fit has more equations than unknowns and the correction it finds is
 the one that makes them agree.
 
+### What the linearised fit leaves behind
+
+`calibrate` solves `dp = J(q) doff` once, about the configurations it was given. That is a first-order
+answer, and the zero offsets this repository tests are 0.1 deg, where first order is plenty. A machine
+that has had a joint off and re-zeroed badly is not at 0.1 deg, so `--iterations` re-linearises the fit
+at the current estimate and solves for the remainder - Gauss-Newton, one Jacobian per calibration pose
+per pass:
+
+```bash
+python3 -m armlab calibrate --deg 1 3 --poses 3 12 --iterations 3
+```
+
+| zero offset | poses | iterations | median before | median after | worst after |
+| --- | --- | --- | --- | --- | --- |
+| 1.00 deg | 3 | 0 | 12.450 mm | 0.243 mm | 0.448 mm |
+| 1.00 deg | 3 | 3 | 12.450 mm | 0.000 mm | 0.000 mm |
+| 1.00 deg | 12 | 0 | 12.450 mm | 0.039 mm | 0.077 mm |
+| 1.00 deg | 12 | 3 | 12.450 mm | 0.000 mm | 0.000 mm |
+| 3.00 deg | 3 | 0 | 37.260 mm | 2.215 mm | 4.060 mm |
+| 3.00 deg | 3 | 3 | 37.260 mm | 0.000 mm | 0.000 mm |
+| 3.00 deg | 12 | 0 | 37.260 mm | 0.335 mm | 0.623 mm |
+| 3.00 deg | 12 | 3 | 37.260 mm | 0.000 mm | 0.000 mm |
+
+Two things follow. The linearised answer is good enough for the offsets the rest of this README uses -
+0.1 deg leaves 0.002 mm from three poses, which is the micron the tables quote - so nothing above
+changes. But it is not good enough for a badly re-zeroed machine: at 3 deg and three poses the
+linearised fit leaves 2.2 mm, which is the error the calibration was supposed to remove, and three
+Gauss-Newton passes take it to the printed precision. The cost is arithmetic, not measurements: the
+same poses, a Jacobian each per pass.
+
+What iteration does not fix is what the fit never had: no measurement noise is added here, the offset
+is the same magnitude on all six joints, and the poses are noise-free. So the iterated column is the
+arithmetic floor of this method, not what a real tracker would leave behind.
+
 ## Following a path
 
 
@@ -1095,9 +1129,10 @@ forward kinematics says.
   calibrate` prices what measuring the tool at a few poses buys back: 1.24 mm to 2 um from three
   poses, with the wrist-roll component left in because position cannot see it. `calibrate --pose`
   prices the same measurement taken as a 6-D pose instead of a point: the wrist-roll offset comes back
-  to 0.0004 deg from three poses. The fit is linearised about the measured configurations and every
-  offset has the same magnitude on all six joints, so both tables are the best case for a
-  calibration, not a worst one.
+  to 0.0004 deg from three poses. The fit solves the linearised relation once by default and can
+  re-linearise it (`calibrate --iterations`, which takes a 3 deg zero offset from 2.2 mm to the printed
+  precision on three poses); every offset has the same magnitude on all six joints and no measurement
+  noise is added, so both tables are the best case for a calibration, not a worst one.
 - **Joint resolution is not modelled anywhere else.** The solver, the path check and the demo all
   assume each joint lands exactly on the value commanded. `armlab encoder` prices what the encoder
   count size costs instead: 0.22 mm median, 0.68 mm worst at 4096 counts per revolution, and
@@ -1594,7 +1629,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 116 tests, no pytest needed
+python3 tests/test_armlab.py     # 118 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/

@@ -341,7 +341,7 @@ def rotation_angle_deg(Ra, Rb):
 
 
 def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed=5,
-                      use_orientation=False, rotation_weight_m=0.25):
+                      use_orientation=False, rotation_weight_m=0.25, iterations=0):
     """What a set of measured poses buys back from a wrong joint zero.
 
     The offset is only observable through what the tool does, and one pose gives three numbers for six
@@ -375,6 +375,21 @@ def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed
                     blocks.append(rotation_weight_m * J[3:, :])
                     rhs.append(rotation_weight_m * rotation_vector(Tb[:3, :3] @ Tt[:3, :3].T))
             off_hat, *_ = np.linalg.lstsq(np.vstack(blocks), np.concatenate(rhs), rcond=None)
+            # The linearised fit is the best case only while the offsets are small enough for
+            # dp = J doff to hold. Each extra pass re-linearises at the current estimate and solves
+            # for the remainder, which is Gauss-Newton and costs one Jacobian per calibration pose.
+            for _ in range(iterations):
+                blocks, rhs = [], []
+                for q in cal:
+                    J = rb.jacobian(q + off_hat)
+                    Tb, Tt = rb.forward(q + off), rb.forward(q + off_hat)
+                    blocks.append(J[:3, :])
+                    rhs.append(Tb[:3, 3] - Tt[:3, 3])
+                    if use_orientation:
+                        blocks.append(rotation_weight_m * J[3:, :])
+                        rhs.append(rotation_weight_m * rotation_vector(Tb[:3, :3] @ Tt[:3, :3].T))
+                step, *_ = np.linalg.lstsq(np.vstack(blocks), np.concatenate(rhs), rcond=None)
+                off_hat = off_hat + step
             after, turn = [], []
             for q in qs:
                 true, fixed = rb.forward(q), rb.forward(q + off - off_hat)
@@ -382,7 +397,7 @@ def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed
                 turn.append(rotation_angle_deg(true, fixed))
             after.sort()
             turn.sort()
-            rows.append({"offset_deg": a, "poses": count,
+            rows.append({"offset_deg": a, "poses": count, "iterations": iterations,
                          "measurement": "pose" if use_orientation else "position",
                          "median_before_mm": round(before[len(before) // 2], 3),
                          "median_after_mm": round(after[len(after) // 2], 3),
