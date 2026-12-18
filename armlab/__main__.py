@@ -488,7 +488,8 @@ def cmd_calibrate(args):
     if args.pose:
         return cmd_calibrate_pose(args)
     rows = bench.calibrate_offsets(angles_deg=tuple(args.deg), pose_counts=tuple(args.poses),
-                                   n=args.test_poses, iterations=args.iterations)
+                                   n=args.test_poses, iterations=args.iterations,
+                                   noise_mm=args.noise_mm, noise_deg=args.noise_deg)
     if args.json:
         print(json.dumps(rows, indent=2))
         return rows
@@ -502,12 +503,21 @@ def cmd_calibrate(args):
               % (r["offset_deg"], r["poses"], r.get("iterations", 0), r["median_before_mm"],
                  r["median_after_mm"], r["max_after_mm"], r["median_rot_after_deg"]))
     print()
+    noise = ""
+    if args.noise_mm or args.noise_deg:
+        noise = (" The measurement carries %.2f mm and %.2f deg of noise, drawn once per pose and "
+                 "reused by every pass, so what is left is the noise the fit could not average away."
+                 % (args.noise_mm, args.noise_deg))
+    else:
+        noise = (" There is no noise on the measurement, so this is the arithmetic floor of the "
+                 "method, not what a real tracker would leave: --noise-mm and --noise-deg put the "
+                 "tracker's own error on the poses.")
     print("The fit solves the linearised relation dp = J doff about the measured poses; --iterations "
           "re-linearises at the current estimate (Gauss-Newton) and is what makes a large offset "
-          "converge instead of leaving a residual. The offset is the same magnitude on all six joints "
-          "and there is no noise on the measurement, so this is still the best case for a "
-          "calibration, not a worst one. The rotation column is what a position-only calibration "
-          "cannot fix: the wrist-roll offset turns the tool without moving its origin.")
+          "converge instead of leaving a residual. The offset is the same magnitude on all six joints."
+          + noise +
+          " The rotation column is what a position-only calibration cannot fix: the wrist-roll offset "
+          "turns the tool without moving its origin.")
     return rows
 
 
@@ -851,6 +861,10 @@ def main(argv=None):
     ca.add_argument("--test-poses", type=int, default=200)
     ca.add_argument("--pose", action="store_true",
                     help="fit the same poses as full 6-D measurements, not points")
+    ca.add_argument("--noise-mm", type=float, default=0.0,
+                    help="tracker noise on the calibration poses, mm rms")
+    ca.add_argument("--noise-deg", type=float, default=0.0,
+                    help="tracker orientation noise on the calibration poses, degrees rms")
     ca.add_argument("--iterations", type=int, default=0,
                     help="re-linearise the fit this many times (Gauss-Newton); 0 is the linearised "
                          "solve the tables were built on")

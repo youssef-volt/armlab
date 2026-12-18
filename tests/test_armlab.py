@@ -1472,5 +1472,29 @@ def test_the_readme_quotes_the_iterated_calibration_table():
     assert "3 deg and three poses the linearised fit leaves 2.2 mm" in text
 
 
+def test_measurement_noise_sets_the_floor_of_a_calibration():
+    """The noise-free tables are arithmetic; tracker noise is what a real calibration is left with."""
+    clean = bench.calibrate_offsets(angles_deg=(1.0,), pose_counts=(3,), iterations=3)[0]
+    three = bench.calibrate_offsets(angles_deg=(1.0,), pose_counts=(3,), iterations=3,
+                                    noise_mm=0.5, noise_deg=0.1)[0]
+    many = bench.calibrate_offsets(angles_deg=(1.0,), pose_counts=(24,), iterations=3,
+                                   noise_mm=0.5, noise_deg=0.1)[0]
+    assert clean["median_after_mm"] < 0.01, clean["median_after_mm"]
+    assert three["median_after_mm"] > 0.3, three["median_after_mm"]
+    # averaging helps, and it is the only thing that does: the same noise, more poses
+    assert many["median_after_mm"] < three["median_after_mm"], (many, three)
+
+
+def test_the_readme_quotes_the_noise_table():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = " ".join(open(os.path.join(root, "README.md")).read().split())
+    rows = bench.calibrate_offsets(angles_deg=(1.0,), pose_counts=(3, 24), iterations=3,
+                                   noise_mm=0.5, noise_deg=0.1)
+    for r in rows:
+        quoted = "| 0.5 mm, 0.10 deg | %d | %.3f mm | %.3f mm |" % (
+            r["poses"], r["median_after_mm"], r["max_after_mm"])
+        assert quoted in text, quoted
+
+
 if __name__ == "__main__":
     main()

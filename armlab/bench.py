@@ -341,7 +341,8 @@ def rotation_angle_deg(Ra, Rb):
 
 
 def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed=5,
-                      use_orientation=False, rotation_weight_m=0.25, iterations=0):
+                      use_orientation=False, rotation_weight_m=0.25, iterations=0,
+                      noise_mm=0.0, noise_deg=0.0):
     """What a set of measured poses buys back from a wrong joint zero.
 
     The offset is only observable through what the tool does, and one pose gives three numbers for six
@@ -353,6 +354,12 @@ def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed
     position rows, so the fit sees rotation as well as translation. Rotation is weighted by
     ``rotation_weight_m`` (a length, so that a radian and a metre are comparable in one least-squares
     problem); the weight changes the conditioning, not the answer, because the residual is consistent.
+
+    ``noise_mm`` and ``noise_deg`` put measurement noise on the calibration poses, which is what a
+    tracker actually reports: the fit is then solved against a noisy measurement rather than the exact
+    one, and the error that survives is the noise the fit could not average away. The noise is drawn
+    once per calibration pose and reused by every Gauss-Newton pass, because the measurement does not
+    change when the estimate does.
     """
     rng = np.random.default_rng(seed)
     qs = [rb.random_config(rng, margin=0.05) for _ in range(n)]
@@ -365,29 +372,34 @@ def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed
         for count in pose_counts:
             cal_rng = np.random.default_rng(seed + 1000 + count)
             cal = [rb.random_config(cal_rng, margin=0.05) for _ in range(count)]
+            noise = [(cal_rng.normal(0.0, noise_mm / 1000.0, 3) if noise_mm else np.zeros(3),
+                      cal_rng.normal(0.0, np.radians(noise_deg), 3) if noise_deg else np.zeros(3))
+                     for _ in cal]
             blocks, rhs = [], []
-            for q in cal:
+            for k, q in enumerate(cal):
                 J = rb.jacobian(q)
                 Tb, Tt = rb.forward(q + off), rb.forward(q)
                 blocks.append(J[:3, :])
-                rhs.append(Tb[:3, 3] - Tt[:3, 3])
+                rhs.append(Tb[:3, 3] + noise[k][0] - Tt[:3, 3])
                 if use_orientation:
                     blocks.append(rotation_weight_m * J[3:, :])
-                    rhs.append(rotation_weight_m * rotation_vector(Tb[:3, :3] @ Tt[:3, :3].T))
+                    rhs.append(rotation_weight_m * (rotation_vector(Tb[:3, :3] @ Tt[:3, :3].T)
+                                                    + noise[k][1]))
             off_hat, *_ = np.linalg.lstsq(np.vstack(blocks), np.concatenate(rhs), rcond=None)
             # The linearised fit is the best case only while the offsets are small enough for
             # dp = J doff to hold. Each extra pass re-linearises at the current estimate and solves
             # for the remainder, which is Gauss-Newton and costs one Jacobian per calibration pose.
             for _ in range(iterations):
                 blocks, rhs = [], []
-                for q in cal:
+                for k, q in enumerate(cal):
                     J = rb.jacobian(q + off_hat)
                     Tb, Tt = rb.forward(q + off), rb.forward(q + off_hat)
                     blocks.append(J[:3, :])
-                    rhs.append(Tb[:3, 3] - Tt[:3, 3])
+                    rhs.append(Tb[:3, 3] + noise[k][0] - Tt[:3, 3])
                     if use_orientation:
                         blocks.append(rotation_weight_m * J[3:, :])
-                        rhs.append(rotation_weight_m * rotation_vector(Tb[:3, :3] @ Tt[:3, :3].T))
+                        rhs.append(rotation_weight_m * (rotation_vector(Tb[:3, :3] @ Tt[:3, :3].T)
+                                                        + noise[k][1]))
                 step, *_ = np.linalg.lstsq(np.vstack(blocks), np.concatenate(rhs), rcond=None)
                 off_hat = off_hat + step
             after, turn = [], []
@@ -398,6 +410,7 @@ def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed
             after.sort()
             turn.sort()
             rows.append({"offset_deg": a, "poses": count, "iterations": iterations,
+                         "noise_mm": noise_mm, "noise_deg": noise_deg,
                          "measurement": "pose" if use_orientation else "position",
                          "median_before_mm": round(before[len(before) // 2], 3),
                          "median_after_mm": round(after[len(after) // 2], 3),

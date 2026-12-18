@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-118%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-120%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -667,6 +667,46 @@ are comparable in one least-squares problem. The weight sets the conditioning, n
 the residual is consistent - the fit has more equations than unknowns and the correction it finds is
 the one that makes them agree.
 
+### What the measurement noise costs
+
+The tables above are noise-free: the fit is handed the exact tool position, so what survives is the
+model's own arithmetic. A tracker does not report the exact position - 0.2 mm and 0.05 degrees is a
+good one, 1 mm and 0.2 degrees is a cheap one - so `calibrate --noise-mm 0.5 --noise-deg 0.1` puts
+that noise on the calibration poses and reports what the fit cannot average away:
+
+```bash
+python3 -m armlab calibrate --deg 1 --poses 3 12 24 --iterations 3 --noise-mm 0.5 --noise-deg 0.1
+```
+```
+| noise | poses | median after | worst after | rotation after |
+| --- | --- | --- | --- | --- |
+| 0.0 mm, 0.00 deg | 3 | 0.000 mm | 0.000 mm | 1.000 deg |
+| 0.0 mm, 0.00 deg | 12 | 0.000 mm | 0.000 mm | 1.000 deg |
+| 0.0 mm, 0.00 deg | 24 | 0.000 mm | 0.000 mm | 1.000 deg |
+| 0.2 mm, 0.05 deg | 3 | 0.237 mm | 0.510 mm | 1.011 deg |
+| 0.2 mm, 0.05 deg | 12 | 0.137 mm | 0.229 mm | 0.956 deg |
+| 0.2 mm, 0.05 deg | 24 | 0.109 mm | 0.244 mm | 1.022 deg |
+| 0.5 mm, 0.10 deg | 3 | 0.592 mm | 1.275 mm | 1.032 deg |
+| 0.5 mm, 0.10 deg | 12 | 0.343 mm | 0.573 mm | 0.909 deg |
+| 0.5 mm, 0.10 deg | 24 | 0.273 mm | 0.610 mm | 1.059 deg |
+| 1.0 mm, 0.20 deg | 3 | 1.183 mm | 2.547 mm | 1.081 deg |
+| 1.0 mm, 0.20 deg | 12 | 0.686 mm | 1.147 mm | 0.882 deg |
+| 1.0 mm, 0.20 deg | 24 | 0.547 mm | 1.221 mm | 1.131 deg |
+
+Two things follow. The first is that noise, not the arithmetic, is the floor of a real calibration:
+at 0.2 mm the fit leaves 0.24 mm from three poses, and no amount of re-linearising takes that to
+zero, because the measurement it is fitting does not contain the answer to that precision. The second
+is that averaging works but sub-linearly: eight times the poses buys a factor of 2.2, not 2.8,
+because the six offsets are not equally observable from a set of poses drawn at random and the badly
+observed combinations keep their share of the noise. Twenty-four poses at 0.5 mm is about as good as
+three poses at 0.2 mm, which is the trade a bench actually faces: a better tracker or a longer
+calibration.
+
+The rotation column does not move with noise at all - it sits at 1 degree, which is the wrist-roll
+offset a position-only measurement cannot see - so noise and observability are separate problems and
+this table only prices the first. `calibrate --pose` is what buys the second, and its own table above
+is noise-free for the same reason this one is not.
+
 ### What the linearised fit leaves behind
 
 `calibrate` solves `dp = J(q) doff` once, about the configurations it was given. That is a first-order
@@ -1131,8 +1171,11 @@ forward kinematics says.
   prices the same measurement taken as a 6-D pose instead of a point: the wrist-roll offset comes back
   to 0.0004 deg from three poses. The fit solves the linearised relation once by default and can
   re-linearise it (`calibrate --iterations`, which takes a 3 deg zero offset from 2.2 mm to the printed
-  precision on three poses); every offset has the same magnitude on all six joints and no measurement
-  noise is added, so both tables are the best case for a calibration, not a worst one.
+  precision on three poses); every offset has the same magnitude on all six joints, so those tables
+  are the best case for a calibration, not a worst one. Noise is the other half and it is measured
+  now: `calibrate --noise-mm --noise-deg` puts tracker noise on the poses and reports what survives,
+  which is 0.24 mm from three poses at 0.2 mm and 0.55 mm from twenty-four at 1 mm - so a real
+  calibration's floor is its measurement, and the noise-free tables above are the arithmetic under it.
 - **Joint resolution is not modelled anywhere else.** The solver, the path check and the demo all
   assume each joint lands exactly on the value commanded. `armlab encoder` prices what the encoder
   count size costs instead: 0.22 mm median, 0.68 mm worst at 4096 counts per revolution, and
@@ -1629,7 +1672,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 118 tests, no pytest needed
+python3 tests/test_armlab.py     # 120 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
