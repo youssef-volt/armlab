@@ -124,6 +124,14 @@ def cmd_timing(args):
     return r
 
 
+def cmd_cable(args):
+    """What a cable with a service loop at each joint costs the range."""
+    from . import cable as cb
+    rep = cb.slack_sweep(slacks=tuple(args.slacks))
+    print(cb.slack_markdown(rep))
+    return rep
+
+
 def cmd_thermal(args):
     """What the flat joint limit does not say: how often the move can be repeated."""
     q = args.move if args.move else [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.6, -0.5, 0.7, 0.4, -0.3, 0.5]
@@ -918,6 +926,10 @@ def main(argv=None):
     r.add_argument("--pitches", type=float, nargs="+",
                    help="tool pitches about the world y axis to compare, degrees; 0 is straight down")
     r.set_defaults(func=cmd_reach)
+
+    cb_ = sub.add_parser("cable", help="what a cable with a service loop at each joint costs the range")
+    cb_.add_argument("--slacks", type=float, nargs="+", default=[0.05, 0.10, 0.20, 0.50])
+    cb_.set_defaults(func=cmd_cable)
 
     args = p.parse_args(argv)
     if args.cmd == "torque" and not args.payload_sweep and len(args.q) != 6:

@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-122%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-125%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1196,7 +1196,11 @@ forward kinematics says.
   self-collision. `collide --box-usage` measures the second half: with the other five joints at a
   pose the arm can be in, the shoulder keeps 79% of its own range and the elbow 82%, while the base
   and the two wrist rolls keep 100% because turning the whole arm never closes a gap. Cable routing
-  is still absent, and it would take more of the range, not less.
+  is now modelled in the only form that needs no harness drawing: one service loop per joint, which
+  costs `sum r_i |q_i|` and is therefore a scaled box - at 5% of slack the tightest joint keeps 12% of
+  its range, at 20% the mean is 71%. A looped cable cannot produce the coupling the box-usage sweep
+  measures, so that coupling is the arm's own geometry; a bundle that shares length between joints
+  would couple them and is still absent.
 - **The reachability slice is a slice.** One orientation, one plane. `reach --pitches` measures what
   that costs: pitching the tool 90 degrees about the y axis keeps 89.0% of the down-facing cells and
   reaches 38.5% of the window against 35.5%, so the map moves rather than shrinks. A task that has to
@@ -1223,6 +1227,43 @@ forward kinematics says.
   `--path` puts the same number on a whole path (0.23 mm median, 0.48 mm worst on the circle).
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there.
+
+### What a cable in the arm costs, and why it is not the coupling
+
+The Limits say the six joint boxes are not independent, that `collide --box-usage` measures the part
+self-collision takes, and that cable routing is still absent and would take more of the range. So put
+the simplest cable in: anchored at the base, run to the wrist housing, with one service loop at each
+joint it crosses. A loop of radius `r` at a joint that turns by `q` eats `r |q|` of cable, so the run
+costs `L0 + sum_i r_i |q_i|` and the arm can only be where the cable reaches.
+
+```bash
+python3 -m armlab cable
+```
+
+<!-- cable:start -->
+| cable slack | j0 | j1 | j2 | j3 | j4 | j5 | mean |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5% | 12% | 12% | 12% | 17% | 37% | 27% | 20% |
+| 10% | 22% | 27% | 27% | 37% | 71% | 56% | 40% |
+| 20% | 41% | 56% | 56% | 71% | 100% | 100% | 71% |
+| 50% | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
+
+One service loop per joint, so the cable costs sum_i r_i |q_i| and the constraint is a
+scaled box: at 5% of slack the tightest joint keeps 12% of its range and the mean is 20%.
+Every joint loses in proportion to its own loop radius, and none of them loses because of
+where another joint is - which is the shape of coupling the box-usage table attributes to
+self-collision. A looped cable is a scaled box, so the cable the Limits blame for coupling
+cannot be the coupling they measure.
+<!-- cable:end -->
+
+Every joint loses in proportion to its own loop radius and its own range, and no joint loses because
+of where another one is. That is a scaled box, and it is the shape of constraint the cable sentence in
+the Limits implies - which is the finding: a looped cable cannot produce the coupling the box-usage
+table measures, where the shoulder keeps 79% and the elbow 82% because the arm folds into itself. The
+coupling there is the arm's geometry. A cable that shared its length between joints - a bundle routed
+without service loops, where slack given to one joint is taken from another - would couple them, and
+that needs the harness drawing this repository does not have. What this section buys is the negative:
+the cable is not the reason the boxes are not independent.
 
 ### What a smoother profile costs the same move
 
@@ -1713,7 +1754,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 122 tests, no pytest needed
+python3 tests/test_armlab.py     # 125 tests, no pytest needed
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
 python3 tools/build_demo.py      # rebuild the demo page from the engine and results/
@@ -1743,6 +1784,7 @@ armlab/bench.py            the measurements: round trip, seeds, reachability, si
 armlab/pathsweep.py        the path layer at scale: sweep a stroke over a slice and count
 armlab/control.py       the same move with a closed loop: PD plus gravity, and computed torque
 armlab/thermal.py          the limit the torque limits leave out: winding heat and the duty cycle it allows
+armlab/cable.py            a cable with a service loop per joint, and why it is a scaled box
 armlab/urdf.py             the same six-joint chain as a URDF, with the file checked against the model
 armlab/__main__.py         CLI: fk, solve, bench, reach, timing, smooth, torque, dyn, path, sweep, collide, urdf,
                            calibrate, offsets, encoder, thermal

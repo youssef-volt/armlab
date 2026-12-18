@@ -6,7 +6,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from armlab import pathsweep, bench, collision, control, dynamics, ik, path, robot as rb, thermal, timing
+from armlab import cable, pathsweep, bench, collision, control, dynamics, ik, path, robot as rb, thermal, timing
 
 
 def test_fk_agrees_with_screw_form():
@@ -1512,6 +1512,35 @@ def test_the_readme_quotes_the_refine_table():
     text = " ".join(open(os.path.join(root, "README.md")).read().split())
     assert "| path | points after refining | refined minimum clearance |" in text
     assert "0.62 mm" in text
+
+
+def test_a_looped_cable_costs_its_own_arcs_and_nothing_else():
+    q = np.zeros(6)
+    assert abs(cable.cable_length(q) - cable.BASE_RUN) < 1e-12
+    q[2] = 0.5
+    extra = cable.cable_length(q) - cable.BASE_RUN
+    assert abs(extra - cable.LOOP_RADIUS[2] * 0.5) < 1e-12, extra
+    # the sign of the joint does not matter to a loop, which is what makes it a scaled box
+    q[2] = -0.5
+    assert abs(cable.cable_length(q) - cable.BASE_RUN - extra) < 1e-12
+
+
+def test_the_cable_budget_is_a_scaled_box_not_a_coupling():
+    rep = cable.slack_sweep(slacks=(0.05, 0.20))
+    tight, loose = rep["rows"]
+    # more slack, more range, on every joint
+    assert all(a <= b for a, b in zip(tight["shares"], loose["shares"])), (tight, loose)
+    # the wrist loops are small against a small range, so they keep the most
+    assert tight["shares"][0] < tight["shares"][-1]
+    # and the loss is the loop radius, not the geometry: joint 1 and 2 share a radius and a range
+    assert abs(tight["shares"][1] - tight["shares"][2]) < 0.05, tight["shares"]
+
+
+def test_the_readme_quotes_the_cable_table():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    assert "| cable slack |" in text
+    assert cable.slack_markdown(cable.slack_sweep()).splitlines()[2] in text
 
 
 if __name__ == "__main__":
