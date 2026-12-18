@@ -306,8 +306,21 @@ def test_a_bigger_capsule_leaves_less_room():
     assert 0.0 < fat["rate"] < thin["rate"] < 1.0, (fat["rate"], thin["rate"])
 
 
-def main():
+def main(argv=None):
+    """Run every check, or one slice of them.
+
+    The suite takes about four minutes, which is longer than one command window, so it can be run in
+    slices: ``--part 2/6`` runs the second sixth of the checks, taken from the same sorted list every
+    run, so the slices partition the suite and running all of them runs each check exactly once. A
+    check that fails stops its slice and names itself, as it always did.
+    """
+    argv = sys.argv[1:] if argv is None else argv
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    if "--part" in argv:
+        k, n = (int(x) for x in argv[argv.index("--part") + 1].split("/"))
+        if not 1 <= k <= n:
+            raise SystemExit("--part takes k/n with 1 <= k <= n")
+        tests = tests[k - 1::n]
     for t in tests:
         t()
         print("ok  %s" % t.__name__)
