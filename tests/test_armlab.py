@@ -1553,7 +1553,7 @@ def test_the_readme_quotes_the_cable_table():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     text = open(os.path.join(root, "README.md")).read()
     assert "| cable slack |" in text
-    assert cable.slack_markdown(cable.slack_sweep()).splitlines()[2] in text
+    assert cable.slack_markdown(cable.slack_sweep()) in text
 
 
 def test_the_assumed_masses_do_not_move_the_timing_until_they_double():
