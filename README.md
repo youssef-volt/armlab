@@ -692,6 +692,7 @@ python3 -m armlab calibrate --deg 1 --poses 3 12 24 --iterations 3 --noise-mm 0.
 | 1.0 mm, 0.20 deg | 3 | 1.183 mm | 2.547 mm | 1.081 deg |
 | 1.0 mm, 0.20 deg | 12 | 0.686 mm | 1.147 mm | 0.882 deg |
 | 1.0 mm, 0.20 deg | 24 | 0.547 mm | 1.221 mm | 1.131 deg |
+```
 
 Two things follow. The first is that noise, not the arithmetic, is the floor of a real calibration:
 at 0.2 mm the fit leaves 0.24 mm from three poses, and no amount of re-linearising takes that to
