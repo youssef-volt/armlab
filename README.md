@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-125%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-128%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1169,8 +1169,12 @@ forward kinematics says.
   is still no thermal limit in the dynamics itself - `thermal` prices it separately, with both constants
   assumed - the controller section closes a loop but only against this same model, and the friction terms are not measured either.
   A move that fits is not yet a move a real drive can track.
-- **The inertias are as assumed as the masses.** Each link is a slender rod of its own length about
-  its centre of mass, and the two wrist bodies are lumps. Nothing was measured.
+- **The inertias are as assumed as the masses, and the section above prices how much that matters.**
+  Each link is a slender rod of its own length about its centre of mass, and the two wrist bodies are
+  lumps; nothing was measured. Scaling every mass together leaves the timing of the standard move
+  unchanged up to 2x and only costs time at 2.4x, where the elbow reaches its torque limit - so the
+  assumption is not load-bearing for that move, and the peak usage, which does move, is the number to
+  watch.
 - **Collision is capsules and one plane.** Link radii are assumed, the world is a single floor at
   the pedestal height, plus a table slab if you ask for one (`--table-half`, `--table-top`), and
   nothing else: no fixtures and no cable. The slab is solid below its top surface unless you give it a
@@ -1227,6 +1231,36 @@ forward kinematics says.
   `--path` puts the same number on a whole path (0.23 mm median, 0.48 mm worst on the circle).
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there.
+
+### How wrong the assumed masses would have to be to matter
+
+The Limits say the masses and the inertias are assumed and nothing was measured. That is a limit only
+if the answer depends on them, so scale every mass together - each link's inertia is computed from its
+mass, so one factor moves both - and re-time the move the timing tables use:
+
+```bash
+python3 -c "from armlab import bench; print(bench.mass_sensitivity_markdown(bench.mass_sensitivity()))"
+```
+```
+| mass scale | move time | peak torque usage | worst joint |
+| ---: | ---: | ---: | ---: |
+| 0.5x | 0.467 s | 0.23 | 2 |
+| 0.7x | 0.467 s | 0.32 | 2 |
+| 1.0x | 0.467 s | 0.46 | 2 |
+| 1.4x | 0.467 s | 0.64 | 2 |
+| 2.0x | 0.467 s | 0.92 | 2 |
+| 3.0x | does not fit | 1.13 | 2 |
+```
+
+The move fits its torques at the speed-limited time at every scale up to 2x, so its time does not move
+at all: 0.467 s throughout, and the peak usage rises almost exactly in proportion, 0.46 at the assumed
+masses and 0.92 at twice them. The timing only changes once the masses are 2.4 times what this package
+assumes, which is where the elbow reaches its torque limit.
+
+So for this move the mass assumption is worth nothing - the answer is set by the speed and acceleration
+limits, not by the masses - and the assumption only becomes load-bearing for a machine half again
+heavier and a faster move. That is the honest scope of the Limits entry: it matters, but not for the
+table above it.
 
 ### What a cable in the arm costs, and why it is not the coupling
 
@@ -1754,7 +1788,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 125 tests, no pytest needed
+python3 tests/test_armlab.py     # 128 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # a sixth of them, for a machine with a short window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

@@ -303,7 +303,7 @@ def motor_torque_available(qd, motor):
 
 
 def _peak_usage(ts, qs, payload_kg, limits, motor=None, friction=None,
-                rotor_inertia_kgm2=0.0, gear_ratio=1.0, gearbox_efficiency=1.0):
+                rotor_inertia_kgm2=0.0, gear_ratio=1.0, gearbox_efficiency=1.0, masses=None):
     """Peak torque and per-joint usage of the limits on a sampled trajectory.
 
     With ``motor`` the usage is against the torque still available at that joint's speed rather
@@ -312,7 +312,8 @@ def _peak_usage(ts, qs, payload_kg, limits, motor=None, friction=None,
     """
     qd = np.gradient(qs, ts, axis=0)
     qdd = np.gradient(qd, ts, axis=0)
-    taus = np.asarray([inverse_dynamics(qs[i], qd[i], qdd[i], payload_kg=payload_kg,
+    taus = np.asarray([inverse_dynamics(qs[i], qd[i], qdd[i], masses=masses,
+                                        payload_kg=payload_kg,
                                         rotor_inertia_kgm2=rotor_inertia_kgm2,
                                         gear_ratio=gear_ratio)
                        for i in range(len(ts))])
@@ -338,7 +339,8 @@ def _peak_usage(ts, qs, payload_kg, limits, motor=None, friction=None,
 
 def time_scale_for_torque(q0, q1, payload_kg=0.0, limits=None, samples=101,
                           k_hi=12.0, iters=12, motor=None, friction=None,
-                          rotor_inertia_kgm2=0.0, gear_ratio=1.0, gearbox_efficiency=1.0):
+                          rotor_inertia_kgm2=0.0, gear_ratio=1.0, gearbox_efficiency=1.0,
+                          masses=None):
     """Smallest multiple of the speed-limited time at which the move also fits the torques.
 
     Slowing a move by a factor k divides every joint speed by k and every acceleration by k^2, so
@@ -361,7 +363,7 @@ def time_scale_for_torque(q0, q1, payload_kg=0.0, limits=None, samples=101,
         peak, use, _ = _peak_usage(ts, qs, payload_kg, limits, motor=motor, friction=friction,
                                    rotor_inertia_kgm2=rotor_inertia_kgm2,
                                    gear_ratio=gear_ratio,
-                                   gearbox_efficiency=gearbox_efficiency)
+                                   gearbox_efficiency=gearbox_efficiency, masses=masses)
         return mv, float(np.max(use)), int(np.argmax(np.max(use, axis=0)))
 
     mv1, usage1, worst1 = at(1.0)

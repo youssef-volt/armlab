@@ -19,7 +19,7 @@ import textwrap
 
 import numpy as np
 
-from . import ik, path, robot as rb
+from . import dynamics, ik, path, robot as rb
 
 
 def _pct(a, p):
@@ -600,6 +600,61 @@ def to_markdown(b):
     for s in b["seeds"]:
         lines.append("| %s | %.1f%% | %s |" % (s["start"], 100 * s["rate"], s["iterations_median"]))
     return "\n".join(lines) + "\n"
+
+
+#: the move the timing tables use
+SENSITIVITY_MOVE = (np.zeros(6), np.array([0.6, -0.5, 0.7, 0.4, -0.3, 0.5]))
+
+#: mass scales to visit: how wrong the assumed masses would have to be to matter
+MASS_SCALES = (0.5, 0.7, 1.0, 1.4, 2.0, 3.0)
+
+
+def mass_sensitivity(scales=MASS_SCALES, move=SENSITIVITY_MOVE):
+    """How wrong the assumed masses would have to be before the timing of a move changed.
+
+    The Limits say the masses and the inertias are assumed, nothing measured. That is only a limit if
+    the answer depends on them, so this scales every mass together - the inertia of each link is
+    computed from its mass, so one factor moves both - and re-times the same move. The move fits its
+    torques at the speed-limited time throughout, so the column that moves is the peak usage, and the
+    question is how far the scale has to go before that crosses one.
+    """
+    q0, q1 = move
+    rows = []
+    for scale in scales:
+        out = dynamics.time_scale_for_torque(q0, q1, masses=dynamics.MASSES * scale)
+        rows.append({"mass_scale": scale, "duration_s": out["duration_s"],
+                     "usage": out["usage"], "fits": bool(out["fits"]),
+                     "worst_joint": out["worst_joint"]})
+    return rows
+
+
+def mass_sensitivity_crossing(rows):
+    """The mass scale at which the move stops fitting its torques, by linear interpolation on usage.
+
+    Usage is close to linear in the mass here, so the crossing is read off the two rows either side of
+    one rather than by another bisection of the whole timing.
+    """
+    below = [r for r in rows if r["fits"]]
+    above = [r for r in rows if not r["fits"]]
+    if not below or not above:
+        return None
+    lo = max(below, key=lambda r: r["mass_scale"])
+    hi = min(above, key=lambda r: r["mass_scale"])
+    span = hi["usage"] - lo["usage"]
+    if span <= 0:
+        return None
+    return lo["mass_scale"] + (1.0 - lo["usage"]) * (hi["mass_scale"] - lo["mass_scale"]) / span
+
+
+def mass_sensitivity_markdown(rows):
+    lines = ["| mass scale | move time | peak torque usage | worst joint |",
+             "| ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %.1fx | %s | %.2f | %d |" % (
+            r["mass_scale"],
+            ("%.3f s" % r["duration_s"]) if r["duration_s"] else "does not fit",
+            r["usage"], r["worst_joint"]))
+    return "\n".join(lines)
 
 
 def main():

@@ -1556,5 +1556,26 @@ def test_the_readme_quotes_the_cable_table():
     assert cable.slack_markdown(cable.slack_sweep()).splitlines()[2] in text
 
 
+def test_the_assumed_masses_do_not_move_the_timing_until_they_double():
+    rows = bench.mass_sensitivity(scales=(0.5, 1.0, 2.0, 3.0))
+    times = [r["duration_s"] for r in rows if r["fits"]]
+    assert len(set(round(t, 6) for t in times)) == 1, times
+    assert rows[-1]["fits"] is False, rows[-1]
+    assert 2.0 < bench.mass_sensitivity_crossing(rows) < 3.0, bench.mass_sensitivity_crossing(rows)
+
+
+def test_peak_usage_rises_with_the_mass():
+    rows = bench.mass_sensitivity(scales=(0.5, 1.0, 2.0))
+    usages = [r["usage"] for r in rows]
+    assert usages[0] < usages[1] < usages[2], usages
+
+
+def test_the_readme_quotes_the_mass_sensitivity_table():
+    rows = bench.mass_sensitivity()
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    assert bench.mass_sensitivity_markdown(rows).splitlines()[2] in text
+
+
 if __name__ == "__main__":
     main()
