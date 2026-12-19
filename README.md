@@ -1887,6 +1887,11 @@ python3 tools/build_demo.py      # rebuild the demo page from the engine and res
 python3 tools/make_screenshot.py # re-capture results/demo_screenshot.png (needs headless Chrome)
 ```
 
+The check that these are the numbers the current code produces: clone the repository, run the
+generator above, and require `git status` empty. Nothing here is cached, so that re-simulates
+every number rather than replaying a saved file.
+
+
 The benchmark takes about 25 seconds and needs numpy and matplotlib, nothing else. `make_figures.py` now spends about 35 seconds of its run on the stroke sweep, which is the one figure that is a computation rather than a redraw. `armlab gearbox` spends about 30 seconds on its bisections, which is what it costs to price the rotor's inertia and the mesh's efficiency separately instead of quoting one number for both.
 
 Three rows of that list are this machine's and not the code's: `closed form per solve`, `numeric per
