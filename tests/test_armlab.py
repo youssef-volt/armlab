@@ -1680,5 +1680,40 @@ def test_the_readme_quotes_the_offset_pattern_table():
     assert "0.284 mm from three poses and 0.111 mm" in flat
 
 
+def test_the_encoder_costs_torque_before_it_costs_accuracy():
+    from armlab import bench
+    rep = bench.encoder_tracking()
+    rows = {r["counts"]: r for r in rep["rows"]}
+    # the reference loop is not against its limit, which is the only regime where this is about
+    # resolution rather than about a saturated drive
+    assert rows[None]["peak_torque_usage"] < 0.6, rows[None]
+    # a 12-bit encoder leaves the error where it was and raises the torque the loop asks for
+    assert abs(rows[4096]["peak_tool_error_mm"] - rows[None]["peak_tool_error_mm"]) < 0.5
+    assert rows[4096]["peak_torque_usage"] > 1.4 * rows[None]["peak_torque_usage"]
+    # and only when it is coarse enough to saturate does the error move
+    assert rows[1024]["peak_torque_usage"] >= 0.99
+    assert rows[1024]["peak_tool_error_mm"] > 1.05 * rows[None]["peak_tool_error_mm"]
+
+
+def test_the_encoder_knob_leaves_the_committed_loop_numbers_alone():
+    from armlab import bench, control
+    rep = control.gain_sweep(*bench.SENSITIVITY_MOVE, bandwidths=(10.0, 40.0), payload_kg=1.2)
+    by = {(r["bandwidth_hz"], r["law"]): r for r in rep["rows"]}
+    assert abs(by[(10.0, "pd_gravity")]["peak_tool_error_mm"] - 139.60) < 0.01
+    assert abs(by[(10.0, "computed_torque")]["peak_tool_error_mm"] - 0.08) < 0.01
+    assert abs(by[(40.0, "pd_gravity")]["peak_tool_error_mm"] - 111.31) < 0.01
+    assert abs(by[(40.0, "computed_torque")]["peak_tool_error_mm"] - 0.02) < 0.01
+
+
+def test_the_readme_quotes_the_encoder_table():
+    from armlab import bench
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    assert bench.encoder_tracking_markdown(bench.encoder_tracking()) in text
+    flat = " ".join(text.split())
+    assert "34.54 mm against 34.50 mm" in flat
+    assert "39.11 mm, 13% worse" in flat
+
+
 if __name__ == "__main__":
     main()

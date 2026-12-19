@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-136%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-139%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1280,7 +1280,12 @@ That is a routing decision, and it is the one the Limits' sentence about bundles
 - **Joint resolution is not modelled anywhere else.** The solver, the path check and the demo all
   assume each joint lands exactly on the value commanded. `armlab encoder` prices what the encoder
   count size costs instead: 0.22 mm median, 0.68 mm worst at 4096 counts per revolution, and
-  `--path` puts the same number on a whole path (0.23 mm median, 0.48 mm worst on the circle).
+  `--path` puts the same number on a whole path (0.23 mm median, 0.48 mm worst on the circle). The loop is the place it was not priced, and it is now: a drive has no true velocity, it
+  differentiates what its encoder measures, so resolution lands in the damping term before it lands
+  in the error - at 4096 counts the tool error is unchanged (34.54 mm against 34.50) and the loop
+  asks for 66% more torque, and it takes 1024 counts to move the error, where the drive saturates
+  and the error is 13% worse. The encoder model is rounding to a count, with no interpolation, no
+  filtering and no compliance between the joint and the sensor.
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there. Its per-solve
   time is wall clock, so it is printed by `armlab bench` and not committed: only the ratio against the
@@ -1858,6 +1863,38 @@ move is run at the pace where joint 2 sits exactly on its limit, which is what "
 both loops spend the whole move against it. A loop cannot do better than a plan that is already at
 the limit, which is the other reason the computed-torque number is a floor.
 
+### What the encoder does inside the loop
+
+The Limits price joint resolution in the solver, the path check and the demo, and say it is not
+modelled anywhere else. The controller is that elsewhere, and it is a different kind of cost: a drive
+with an encoder has no true velocity, it differentiates the position it measures, so the count size
+lands in the damping term as well as in the error. The same move, PD with gravity, at 2 Hz where the
+loop is not against its torque limit:
+
+```bash
+python3 -c "from armlab import bench; print(bench.encoder_tracking_markdown(bench.encoder_tracking()))"
+```
+```
+| encoder | peak tool error | rms tool error | peak torque usage | against the exact loop |
+| ---: | ---: | ---: | ---: | ---: |
+| exact | 34.50 mm | 24.66 mm | 47% | 1.00x error, 1.00x torque |
+| 16384 counts | 34.50 mm | 24.66 mm | 52% | 1.00x error, 1.12x torque |
+| 4096 counts | 34.54 mm | 24.67 mm | 78% | 1.00x error, 1.66x torque |
+| 1024 counts | 39.11 mm | 28.66 mm | 100% | 1.13x error, 2.13x torque |
+```
+
+The error barely moves and the torque does not. A 12-bit encoder, 4096 counts, leaves the tool error
+at 34.54 mm against 34.50 mm with exact feedback, and asks for 66% more torque to do it, because every
+count is a step and the damping term is the derivative of a staircase. Coarsen it to 1024 counts and
+the loop spends the whole move against its torque limit, and only then does the error move: 39.11 mm,
+13% worse. Resolution is a torque budget before it is an accuracy budget.
+
+That is also why this table runs at 2 Hz and not at the bandwidth above. On the loaded move at 10 Hz
+the exact loop already sits at 100% of its torque limit, so every row of an encoder sweep there reads
+100% and the resolution hides behind the saturation - the number would be about the plan, not about
+the encoder.
+
+
 ## Reproduce it
 
 ```bash
@@ -1879,7 +1916,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 136 tests, no pytest needed
+python3 tests/test_armlab.py     # 139 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

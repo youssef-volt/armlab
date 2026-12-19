@@ -755,3 +755,56 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+#: encoder resolutions to price in the closed loop, counts per revolution
+ENCODER_COUNTS = (None, 16384, 4096, 1024)
+#: the bandwidth the encoder comparison runs at, Hz. Low on purpose: at 10 Hz this loop is already at
+#: its torque limit with exact feedback, so resolution is not separable from saturation there.
+ENCODER_BANDWIDTH_HZ = 2.0
+
+
+def encoder_tracking(move=SENSITIVITY_MOVE, counts=ENCODER_COUNTS,
+                     bandwidth_hz=ENCODER_BANDWIDTH_HZ, payload_kg=0.0):
+    """What the encoder does inside the loop, not only outside it.
+
+    The Limits price joint resolution in the solver, the path check and the demo, and say it is not
+    modelled anywhere else. The controller is that elsewhere, and it is a different kind of cost: a
+    drive with an encoder has no true velocity, it differentiates the position it measures, so a
+    quantised encoder puts steps into the damping term as well as into the error.
+
+    The loop here is not at its torque limit with exact feedback (peak usage below 1), which is the
+    only regime where the comparison is about resolution rather than about a saturated drive: on the
+    loaded move above, at 10 Hz, the exact loop already sits at 100% and every row would say 100%.
+    """
+    from . import control
+    q0, q1 = move
+    ts = dynamics.time_scale_for_torque(q0, q1, payload_kg=payload_kg, samples=51)["scale"]
+    if ts is None:
+        raise ValueError("this move does not fit the torque limits at any pace this sweeps")
+    rows = []
+    for c in counts:
+        r = control.track(q0, q1, bandwidth_hz=bandwidth_hz, law="pd_gravity", payload_kg=payload_kg,
+                          time_scale=ts, encoder_counts=c)
+        rows.append({"counts": c, "bandwidth_hz": bandwidth_hz,
+                     "peak_tool_error_mm": r["peak_tool_error_mm"],
+                     "rms_tool_error_mm": r["rms_tool_error_mm"],
+                     "peak_torque_usage": r["peak_torque_usage"]})
+    base = rows[0]
+    for r in rows:
+        r["peak_vs_exact"] = r["peak_tool_error_mm"] / base["peak_tool_error_mm"]
+        r["rms_vs_exact"] = r["rms_tool_error_mm"] / base["rms_tool_error_mm"]
+        r["torque_vs_exact"] = r["peak_torque_usage"] / base["peak_torque_usage"]
+    return {"rows": rows, "time_scale": float(ts), "bandwidth_hz": bandwidth_hz,
+            "payload_kg": float(payload_kg)}
+
+
+def encoder_tracking_markdown(rep):
+    lines = ["| encoder | peak tool error | rms tool error | peak torque usage | against the exact loop |",
+             "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        label = "exact" if r["counts"] is None else "%d counts" % r["counts"]
+        lines.append("| %s | %.2f mm | %.2f mm | %.0f%% | %.2fx error, %.2fx torque |" % (
+            label, r["peak_tool_error_mm"], r["rms_tool_error_mm"],
+            100.0 * r["peak_torque_usage"], r["peak_vs_exact"], r["torque_vs_exact"]))
+    return "\n".join(lines)

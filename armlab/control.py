@@ -31,7 +31,7 @@ def _gains(q_ref, bandwidth_hz, zeta, payload_kg):
 
 
 def track(q0, q1, bandwidth_hz=20.0, zeta=1.0, payload_kg=0.0, law="pd_gravity",
-          samples=401, limits=None, hz=LOOP_HZ, time_scale=1.0):
+          samples=401, limits=None, hz=LOOP_HZ, time_scale=1.0, encoder_counts=None):
     """Follow the timed move with a closed loop and report the error at the tool.
 
     ``law`` is ``"pd_gravity"`` (PD plus the gravity term) or ``"computed_torque"`` (the full inverse
@@ -65,6 +65,10 @@ def track(q0, q1, bandwidth_hz=20.0, zeta=1.0, payload_kg=0.0, law="pd_gravity",
     Kp_plain, Kd_plain = w * w, 2.0 * zeta * w
     q = q0.copy()
     qd = np.zeros(6)
+    #: encoder resolution: the loop sees the joint rounded to a count, and differentiates that
+    rad_per_count = (2.0 * math.pi / float(encoder_counts)) if encoder_counts else None
+    q_meas = q.copy()
+    qd_meas = np.zeros(6)
     peak_use = 0.0
     errs = []
     for k in range(n + 1):
@@ -77,8 +81,13 @@ def track(q0, q1, bandwidth_hz=20.0, zeta=1.0, payload_kg=0.0, law="pd_gravity",
         q_ref = q0 + s * dq
         qd_ref = sd * dq
         qdd_ref = a_path * dq
-        e = q_ref - q
-        ed = qd_ref - qd
+        if rad_per_count is None:
+            e = q_ref - q
+            ed = qd_ref - qd
+        else:
+            # a drive with an encoder has no true velocity: it differentiates what it measures
+            e = q_ref - q_meas
+            ed = qd_ref - qd_meas
         G = dynamics.potential_gradient(q, payload_kg=payload_kg)
         M = dynamics.inertia_matrix(q, payload_kg=payload_kg)
         C = dynamics.coriolis(q, qd, payload_kg=payload_kg)
@@ -93,8 +102,13 @@ def track(q0, q1, bandwidth_hz=20.0, zeta=1.0, payload_kg=0.0, law="pd_gravity",
         qdd = np.linalg.solve(M, tau - C - G)
         qd = qd + qdd * dt
         q = q + qd * dt
+        if rad_per_count is not None:
+            q_prev = q_meas
+            q_meas = np.round(q / rad_per_count) * rad_per_count
+            qd_meas = (q_meas - q_prev) / dt
     errs = np.asarray(errs)
     return {"law": law, "bandwidth_hz": bandwidth_hz, "zeta": zeta, "payload_kg": payload_kg,
+            "encoder_counts": encoder_counts,
             "duration_s": dur, "steps": int(n + 1), "loop_hz": hz,
             "peak_tool_error_mm": 1000.0 * float(np.max(errs)),
             "rms_tool_error_mm": 1000.0 * float(np.sqrt(np.mean(errs ** 2))),
