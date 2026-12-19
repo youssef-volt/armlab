@@ -12,11 +12,11 @@
 | joint error where not exact, p99 | 1.30e-12 deg |
 | numeric IK success from zeros | 56.2% |
 | Levenberg-Marquardt success from zeros | 58.2% |
-| Levenberg-Marquardt per solve | 18.25 ms |
+| Levenberg-Marquardt per solve | 35.77 ms |
 | numeric IK success with 4 restarts | 76.7% |
 | numeric iterations, median | 23.0 |
-| closed form per solve | 0.157 ms |
-| numeric per solve | 4.855 ms |
+| closed form per solve | 0.264 ms |
+| numeric per solve | 9.447 ms |
 | encoder counts per rev, tool error median | 1024: 0.891 mm, 4096: 0.218 mm, 16384: 0.052 mm |
 | joint zero offset, tool error median | 0.05 deg: 0.62 mm, 0.10 deg: 1.24 mm, 0.20 deg: 2.48 mm |
 | reachable slice | 37.0% of the window |

@@ -506,7 +506,7 @@
    "converged": 562,
    "stalled before tolerance": 33
   },
-  "ms_per_solve": 5.44
+  "ms_per_solve": 10.46
  },
  "numeric_lm": {
   "poses": 1000,
@@ -577,7 +577,7 @@
    "converged": 582,
    "stalled before tolerance": 1
   },
-  "ms_per_solve": 18.254
+  "ms_per_solve": 35.775
  },
  "seeds": [
   {
@@ -8469,9 +8469,9 @@
   ]
  },
  "timing": {
-  "closed_form_ms": 0.157,
-  "numeric_ms": 4.855,
-  "speedup": 30.9
+  "closed_form_ms": 0.264,
+  "numeric_ms": 9.447,
+  "speedup": 35.7
  },
  "encoder": [
   {

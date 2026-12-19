@@ -1619,5 +1619,36 @@ def test_the_readme_quotes_the_shared_loop_table():
     assert "shares length between joints does" in text
 
 
+def test_the_offset_pattern_does_not_reach_the_calibration_answer():
+    """Equal and independent joint zeros: the Limits called one the best case, and it is neither."""
+    from armlab import bench
+    rows = bench.calibrate_patterns(pose_counts=(3,), noise_mm=0.2, noise_deg=0.05)
+    by = {(r["pattern"], r["noise_mm"]): r for r in rows}
+    equal = by[("equal magnitude", 0.0)]
+    indep = by[("independent", 0.0)]
+    # over seeds, the equal-magnitude arm is the larger offset vector before calibration, not the
+    # smaller - a single draw can go either way, which is why this is the median the table prints
+    assert equal["median_before_mm"] > indep["median_before_mm"], (equal, indep)
+    # in the arithmetic both fits are exact, and with a tracker's noise both read the same
+    assert equal["median_after_mm"] < 0.02 and indep["median_after_mm"] < 0.02, (equal, indep)
+    # with the tracker's noise the two patterns agree to the printed digit; in the arithmetic both
+    # are at the rounding floor, which is what "the pattern does not reach the answer" means
+    for noise in (0.0, 0.2):
+        a = by[("equal magnitude", noise)]["median_after_mm"]
+        b = by[("independent", noise)]["median_after_mm"]
+        assert abs(a - b) <= 0.001, (noise, a, b)
+
+
+def test_the_readme_quotes_the_offset_pattern_table():
+    from armlab import bench
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    rows = bench.calibrate_patterns(noise_mm=0.2, noise_deg=0.05)
+    assert bench.calibrate_patterns_markdown(rows) in text
+    flat = " ".join(text.split())
+    assert "0.736 mm against 0.634" in flat
+    assert "0.284 mm from three poses and 0.111 mm" in flat
+
+
 if __name__ == "__main__":
     main()

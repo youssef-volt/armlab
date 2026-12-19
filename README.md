@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-132%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-134%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1264,8 +1264,12 @@ That is a routing decision, and it is the one the Limits' sentence about bundles
   prices the same measurement taken as a 6-D pose instead of a point: the wrist-roll offset comes back
   to 0.0004 deg from three poses. The fit solves the linearised relation once by default and can
   re-linearise it (`calibrate --iterations`, which takes a 3 deg zero offset from 2.2 mm to the printed
-  precision on three poses); every offset has the same magnitude on all six joints, so those tables
-  are the best case for a calibration, not a worst one. Noise is the other half and it is measured
+  precision on three poses). Every table here gives all six joints the same offset magnitude, and the
+  section above measures whether that pattern is a best case or a worst one: it is neither. The pattern
+  does not reach the answer at all - equal and independent offsets both come back to 0.002 mm in the
+  arithmetic and 0.284 mm at 0.2 mm of tracker noise from three poses - and the equal-magnitude arm is
+  the larger of the two before calibration, 0.736 mm against 0.634. What limits these tables is the
+  measurement, not the pattern. Noise is the other half and it is measured
   now: `calibrate --noise-mm --noise-deg` puts tracker noise on the poses and reports what survives,
   which is 0.24 mm from three poses at 0.2 mm and 0.55 mm from twenty-four at 1 mm - so a real
   calibration's floor is its measurement, and the noise-free tables above are the arithmetic under it.
@@ -1305,6 +1309,42 @@ So for this move the mass assumption is worth nothing - the answer is set by the
 limits, not by the masses - and the assumption only becomes load-bearing for a machine half again
 heavier and a faster move. That is the honest scope of the Limits entry: it matters, but not for the
 table above it.
+
+### Whether the pattern of joint zeros is the best case or the worst
+
+The Limits say every calibration table in this README gives all six joints the same offset magnitude
+with random signs, "so those tables are the best case for a calibration, not a worst one". That is a
+claim about a pattern, and it can be measured: `calibrate_offsets(independent=True)` draws each
+joint's offset from `U(-a, a)` instead, which is what six joints with six different mistakes look like,
+and the sweep averages the answer over six seeds.
+
+```bash
+python3 -c "from armlab import bench; print(bench.calibrate_patterns_markdown(bench.calibrate_patterns(noise_mm=0.2, noise_deg=0.05)))"
+```
+```
+| zero pattern | poses | tracker noise | before | after | worst of the seeds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| equal magnitude | 3 | - | 0.736 mm | 0.002 mm | 0.005 mm |
+| equal magnitude | 24 | - | 0.736 mm | 0.000 mm | 0.001 mm |
+| equal magnitude | 3 | 0.2 mm | 0.736 mm | 0.284 mm | 0.703 mm |
+| equal magnitude | 24 | 0.2 mm | 0.736 mm | 0.111 mm | 0.240 mm |
+| independent | 3 | - | 0.634 mm | 0.001 mm | 0.004 mm |
+| independent | 24 | - | 0.634 mm | 0.000 mm | 0.000 mm |
+| independent | 3 | 0.2 mm | 0.634 mm | 0.284 mm | 0.703 mm |
+| independent | 24 | 0.2 mm | 0.634 mm | 0.111 mm | 0.240 mm |
+```
+
+The pattern is invisible in the answer. Before calibration the equal-magnitude arm is the *worse* of
+the two, 0.736 mm against 0.634, because giving every joint the full magnitude makes the longest
+possible offset vector - so if either pattern is a worst case it is the one every table here uses.
+After calibration both are at the rounding floor in the arithmetic, 0.002 mm and 0.001, because six
+unknowns and three poses is an over-determined linear system that inverts whatever offsets it was
+handed; and with a tracker's 0.2 mm on the poses both read 0.284 mm from three poses and 0.111 mm from
+twenty-four, to the printed digit.
+
+So the sentence in the Limits was the wrong caveat. The calibration tables are not a best case for the
+offset pattern - the pattern does not matter - and what limits them is the measurement, which is what
+the noise column of the calibration section already said. The Limits entry now says that instead.
 
 ### What a cable in the arm costs, and why it is not the coupling
 
@@ -1832,7 +1872,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 132 tests, no pytest needed
+python3 tests/test_armlab.py     # 134 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # a sixth of them, for a machine with a short window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

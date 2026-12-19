@@ -380,7 +380,7 @@ def refine_summary(rows, tol_m=0.0005):
 
 def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed=5,
                       use_orientation=False, rotation_weight_m=0.25, iterations=0,
-                      noise_mm=0.0, noise_deg=0.0):
+                      noise_mm=0.0, noise_deg=0.0, independent=False):
     """What a set of measured poses buys back from a wrong joint zero.
 
     The offset is only observable through what the tool does, and one pose gives three numbers for six
@@ -398,13 +398,21 @@ def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed
     one, and the error that survives is the noise the fit could not average away. The noise is drawn
     once per calibration pose and reused by every Gauss-Newton pass, because the measurement does not
     change when the estimate does.
+
+    ``independent`` draws each joint's offset from ``U(-a, a)`` instead of giving every joint the same
+    magnitude ``a`` with a random sign. Every table in this README is the equal-magnitude case, and the
+    Limits call that the best case; this is the other one, and it is what a real arm's zeros look like -
+    six joints, six different mistakes.
     """
     rng = np.random.default_rng(seed)
     qs = [rb.random_config(rng, margin=0.05) for _ in range(n)]
     signs = rng.choice([-1.0, 1.0], size=6)
     rows = []
     for a in angles_deg:
-        off = np.radians(a) * signs
+        if independent:
+            off = np.radians(a) * rng.uniform(-1.0, 1.0, size=6)
+        else:
+            off = np.radians(a) * signs
         before = sorted(1000.0 * float(np.linalg.norm(rb.forward(q + off)[:3, 3] - rb.forward(q)[:3, 3]))
                         for q in qs)
         for count in pose_counts:
@@ -448,6 +456,7 @@ def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed
             after.sort()
             turn.sort()
             rows.append({"offset_deg": a, "poses": count, "iterations": iterations,
+                         "independent": bool(independent),
                          "noise_mm": noise_mm, "noise_deg": noise_deg,
                          "measurement": "pose" if use_orientation else "position",
                          "median_before_mm": round(before[len(before) // 2], 3),
@@ -458,6 +467,53 @@ def calibrate_offsets(angles_deg=(0.1,), pose_counts=(3, 6, 12, 24), n=200, seed
                          "worst_residual_deg": round(float(np.degrees(np.abs(off - off_hat).max())), 4),
                          "worst_residual_mm": round(1000.0 * float(np.abs(off - off_hat).max() * rb.L6), 4)})
     return rows
+
+
+#: the seeds the offset-pattern sweep averages over
+PATTERN_SEEDS = tuple(range(5, 11))
+
+
+def calibrate_patterns(angle_deg=0.1, pose_counts=(3, 24), n=120, seeds=PATTERN_SEEDS,
+                       noise_mm=0.0, noise_deg=0.0):
+    """Whether the *pattern* of joint zeros matters, at one magnitude.
+
+    Every table in this README gives all six joints the same offset magnitude with random signs, and
+    the Limits call that the best case rather than a worst one. This measures the other pattern - each
+    joint drawing its own offset from the same magnitude - and averages the answer over seeds, so the
+    claim can be checked instead of asserted. Two cases: the arithmetic, where the measurement is
+    exact, and a real tracker's 0.2 mm.
+    """
+    rows = []
+    for label, independent in (("equal magnitude", False), ("independent", True)):
+        noise_cases = [(0.0, 0.0)] if not noise_mm else [(0.0, 0.0), (noise_mm, noise_deg)]
+        for noise in noise_cases:
+            medians, worst = {c: [] for c in pose_counts}, {c: [] for c in pose_counts}
+            before = []
+            for seed in seeds:
+                rep = calibrate_offsets(angles_deg=(angle_deg,), pose_counts=pose_counts, n=n,
+                                        seed=seed, noise_mm=noise[0], noise_deg=noise[1],
+                                        independent=independent)
+                for r in rep:
+                    medians[r["poses"]].append(r["median_after_mm"])
+                    worst[r["poses"]].append(r["max_after_mm"])
+                    before.append(r["median_before_mm"])
+            for count in pose_counts:
+                rows.append({"pattern": label, "poses": count, "noise_mm": noise[0],
+                             "median_before_mm": round(sorted(before)[len(before) // 2], 3),
+                             "median_after_mm": round(float(np.median(medians[count])), 3),
+                             "worst_after_mm": round(max(worst[count]), 3)})
+    return rows
+
+
+def calibrate_patterns_markdown(rows) -> str:
+    out = ["| zero pattern | poses | tracker noise | before | after | worst of the seeds |",
+           "| --- | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %s | %d | %s | %.3f mm | %.3f mm | %.3f mm |" % (
+            r["pattern"], r["poses"],
+            "-" if not r["noise_mm"] else "%.1f mm" % r["noise_mm"],
+            r["median_before_mm"], r["median_after_mm"], r["worst_after_mm"]))
+    return "\n".join(out)
 
 
 def calibrate_compare(angles_deg=(0.1,), pose_counts=(3, 6, 12), n=200, seed=5):
