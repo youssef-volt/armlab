@@ -506,7 +506,7 @@
    "converged": 562,
    "stalled before tolerance": 33
   },
-  "ms_per_solve": 7.052
+  "ms_per_solve": 5.44
  },
  "numeric_lm": {
   "poses": 1000,
@@ -577,7 +577,7 @@
    "converged": 582,
    "stalled before tolerance": 1
   },
-  "ms_per_solve": 23.891
+  "ms_per_solve": 18.254
  },
  "seeds": [
   {
@@ -6911,6 +6911,12 @@
    ]
   ],
   "orientation": "tool pointing straight down",
+  "tool_pitch_deg": 0.0,
+  "tool_axis": [
+   0.0,
+   0.0,
+   -1.0
+  ],
   "floor_z": -0.35,
   "margin_m": 0.0,
   "fraction": 0.3697,
@@ -8463,9 +8469,9 @@
   ]
  },
  "timing": {
-  "closed_form_ms": 0.179,
-  "numeric_ms": 6.323,
-  "speedup": 35.3
+  "closed_form_ms": 0.157,
+  "numeric_ms": 4.855,
+  "speedup": 30.9
  },
  "encoder": [
   {
