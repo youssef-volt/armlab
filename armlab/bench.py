@@ -637,8 +637,8 @@ def to_markdown(b):
         "| numeric IK success with %d restarts | %.1f%% |" % (
             b["numeric_multistart"]["restarts"], 100 * b["numeric_multistart"]["rate"]),
         "| numeric iterations, median | %s |" % nu["iterations_median"],
-        "| numeric per solve, against the closed form | about %dx |" % round(
-            t["numeric_ms"] / t["closed_form_ms"]),
+        "| numeric per solve, against the closed form | about %dx |" % (
+            int(round(t["numeric_ms"] / t["closed_form_ms"] / 5.0) * 5)),
         "| encoder counts per rev, tool error median | %s |" % (
             ", ".join("%d: %.3f mm" % (e["counts"], e["median_mm"]) for e in b["encoder"])
             if b.get("encoder") else "not run"),
@@ -725,8 +725,17 @@ def _strip_wall_clock(rep):
     is exactly how this got missed the first time.
     """
     if isinstance(rep, dict):
-        return {k: _strip_wall_clock(v) for k, v in rep.items()
-                if k not in ("ms_per_solve", "closed_form_ms", "numeric_ms")}
+        out = {}
+        for k, v in rep.items():
+            if k in ("ms_per_solve", "closed_form_ms", "numeric_ms"):
+                continue
+            if k == "speedup":
+                # the ratio is stable to a few percent, not to a tenth: quantise it so a re-run
+                # lands on the same committed number, which is what "about 35x" means
+                out["speedup_about"] = int(round(float(v) / 5.0) * 5)
+                continue
+            out[k] = _strip_wall_clock(v)
+        return out
     if isinstance(rep, list):
         return [_strip_wall_clock(v) for v in rep]
     return rep
