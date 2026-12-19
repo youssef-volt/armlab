@@ -633,12 +633,13 @@ def cmd_refine(args):
 def cmd_bench(args):
     b = bench.run(full=not args.quick)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    markdown = bench.to_markdown(b)      # built while the wall-clock numbers are still in b
     if not args.quick:
         with open(os.path.join(root, "results", "bench.json"), "w") as fh:
-            json.dump(b, fh, indent=1)
+            json.dump(bench._strip_wall_clock(b), fh, indent=1)
         with open(os.path.join(root, "results", "bench.md"), "w") as fh:
-            fh.write(bench.to_markdown(b))
-    print(bench.to_markdown(b))
+            fh.write(markdown)
+    print(markdown)
 
 
 def cmd_reach(args):

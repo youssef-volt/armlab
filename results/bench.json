@@ -505,8 +505,7 @@
    "at a joint limit": 405,
    "converged": 562,
    "stalled before tolerance": 33
-  },
-  "ms_per_solve": 10.352
+  }
  },
  "numeric_lm": {
   "poses": 1000,
@@ -576,8 +575,7 @@
    "at a joint limit": 417,
    "converged": 582,
    "stalled before tolerance": 1
-  },
-  "ms_per_solve": 35.455
+  }
  },
  "seeds": [
   {
@@ -8469,9 +8467,7 @@
   ]
  },
  "timing": {
-  "closed_form_ms": 0.269,
-  "numeric_ms": 9.341,
-  "speedup": 34.7
+  "speedup": 34.4
  },
  "encoder": [
   {

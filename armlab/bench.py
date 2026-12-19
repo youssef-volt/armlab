@@ -720,14 +720,15 @@ def _strip_wall_clock(rep):
 
     ``results/bench.json`` is the artifact a fresh clone has to reproduce, and a wall-clock
     measurement is the one number in it that a re-run cannot. The ratio between the two solvers is
-    stable to a few percent and is what the timing section argues from, so it stays.
+    stable to a few percent and is what the timing section argues from, so it stays. This walks the
+    whole document rather than the three places the times are written today, because a key that moves
+    is exactly how this got missed the first time.
     """
-    for key in ("numeric_lm", "numeric"):
-        if isinstance(rep.get(key), dict):
-            rep[key].pop("ms_per_solve", None)
-    if isinstance(rep.get("timing"), dict):
-        for key in ("closed_form_ms", "numeric_ms"):
-            rep["timing"].pop(key, None)
+    if isinstance(rep, dict):
+        return {k: _strip_wall_clock(v) for k, v in rep.items()
+                if k not in ("ms_per_solve", "closed_form_ms", "numeric_ms")}
+    if isinstance(rep, list):
+        return [_strip_wall_clock(v) for v in rep]
     return rep
 
 
