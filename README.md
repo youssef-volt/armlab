@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-128%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-132%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1150,6 +1150,47 @@ uses, so the file and the analysis describe the same arm. It is off by default, 
 each joint's two numbers to its own effort limit and re-checks that the chain still lands where
 forward kinematics says.
 
+### A bundle that shares length, which is the coupling the looped cable cannot produce
+
+The cable section above ends with the Limits' own sentence: a bundle that shares length between joints
+would couple them and is still absent. `armlab cable --shared` puts one in. A loop anchored on the far
+side of one joint and following the next only flexes by the *relative* angle, so a shared loop costs
+`r |q_i - q_j|` where two separate loops cost `r_i |q_i| + r_j |q_j|`, and the constraint stops being a
+box: it becomes a parallelogram.
+
+<!-- shared:start -->
+| cable slack | j4 with j5 at -3.14 rad | at 0 | at +3.14 rad | spread | shared at 0.020 m, j4 at 0 | looped, for comparison |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5% | 0% | 27% | 0% | 27 points | 41% | 37% and 27% |
+| 10% | 0% | 51% | 0% | 51 points | 85% | 71% and 56% |
+| 20% | 22% | 100% | 22% | 78 points | 100% | 100% and 100% |
+| 50% | 95% | 100% | 95% | 5 points | 100% | 100% and 100% |
+
+One loop shared by joints 4 and 5 costs r |q4 - q5| instead of r_i |q4| + r_j |q5|, so the
+constraint is on a difference and the box becomes a parallelogram: at 5% of slack j4 keeps
+0% of its range with j5 at its negative limit, 27% with j5 at zero and 0% with j5 at its
+positive limit. The looped cable keeps the same 37% wherever the partner is, because a sum
+of absolute values cannot see it. That is the coupling the Limits said was still absent, and
+it is a property of the routing rather than of the arm. Whether the shared bundle also costs
+range depends on the loop it needs: a loop that has to span both joint bodies (0.035 m here)
+gives j4 27% at the tightest slack against the looped 37%, while the same bundle at 0.020 m
+- the radius of the smaller loop it replaces - gives 41%, which is more than either. The
+coupling is free only if the shared loop can be that small.
+<!-- shared:end -->
+
+That is coupling, and it is the shape the box-usage table reports for self-collision: a joint's usable
+range depends on where its partner is, and at 5% of slack the wrist roll has none of its range with the
+partner at either limit while keeping 27% of it with the partner at zero. The looped model in the
+section above gives the same 37% wherever the partner is, which is why the Limits could say a looped
+cable cannot be the coupling they measure - and this one can.
+
+Whether the shared bundle also costs range is a second question, and the sixth column answers it. A
+loop that has to span both joint bodies, 0.035 m here, gives the wrist roll 27% at the tightest slack
+against the looped model's 37%: the coupling is paid for. The same bundle at 0.020 m - the radius of
+the smaller loop it replaces - gives 41%, more than either. So a shared loop buys range only if it can
+be as small as the loop it replaces, and the coupling itself is free; what costs is the loop's size.
+That is a routing decision, and it is the one the Limits' sentence about bundles was pointing at.
+
 ## Limits
 
 - **Geometry, not hardware.** Link lengths are round numbers in the range of a small industrial arm.
@@ -1203,8 +1244,11 @@ forward kinematics says.
   is now modelled in the only form that needs no harness drawing: one service loop per joint, which
   costs `sum r_i |q_i|` and is therefore a scaled box - at 5% of slack the tightest joint keeps 12% of
   its range, at 20% the mean is 71%. A looped cable cannot produce the coupling the box-usage sweep
-  measures, so that coupling is the arm's own geometry; a bundle that shares length between joints
-  would couple them and is still absent.
+  measures, so that coupling is the arm's own geometry. A bundle that shares length between joints does
+  couple them, and it is modelled now: one shared loop costs `r |q_i - q_j|`, so at 5% of slack the
+  wrist roll keeps 0% of its range with its partner at either limit and 27% with the partner at zero.
+  The shared loop is one loop at one radius between one pair; a real harness's sharing is a routing
+  drawing, and where it shares is a design choice this package does not make for you.
 - **The reachability slice is a slice.** One orientation, one plane. `reach --pitches` measures what
   that costs: pitching the tool 90 degrees about the y axis keeps 89.0% of the down-facing cells and
   reaches 38.5% of the window against 35.5%, so the map moves rather than shrinks. A task that has to
@@ -1788,7 +1832,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 128 tests, no pytest needed
+python3 tests/test_armlab.py     # 132 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # a sixth of them, for a machine with a short window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

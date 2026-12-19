@@ -1577,5 +1577,47 @@ def test_the_readme_quotes_the_mass_sensitivity_table():
     assert bench.mass_sensitivity_markdown(rows).splitlines()[2] in text
 
 
+def test_a_shared_loop_costs_the_relative_angle_and_not_the_sum():
+    q = np.zeros(6)
+    q[4], q[5] = 0.7, 0.7
+    assert abs(cable.cable_length_shared(q) - cable.BASE_RUN) < 1e-12
+    q[5] = -0.7
+    moved = cable.cable_length_shared(q) - cable.BASE_RUN
+    assert abs(moved - cable.SHARED_RADIUS * 1.4) < 1e-12, moved
+    # at equal loop radius a shared loop is never dearer than two separate ones
+    same = np.full(6, cable.SHARED_RADIUS)
+    for a, b in ((0.9, -0.9), (0.0, 1.2), (-1.0, -1.0), (2.0, 2.0)):
+        qq = np.zeros(6)
+        qq[4], qq[5] = a, b
+        assert (cable.cable_length_shared(qq, radii=same)
+                <= cable.cable_length(qq, radii=same) + 1e-12), (a, b)
+
+
+def test_a_shared_loop_couples_the_two_joints_and_a_looped_one_cannot():
+    rep = cable.shared_sweep(slacks=(0.05, 0.20))
+    tight = rep["rows"][0]
+    assert tight["spread"] >= 0.2, tight
+    assert tight["reach_i"][1] > tight["reach_i"][0], tight
+    # the looped model gives one number for joint 4 whatever joint 5 is doing
+    assert abs(cable.joint_reach(4, 0.05) - tight["looped_reach"][0]) < 1e-12
+
+
+def test_a_small_enough_shared_loop_buys_range_back_and_a_big_one_does_not():
+    rep = {r["slack"]: r for r in cable.shared_sweep()["rows"]}
+    # the bundle at the radius of the smaller loop it replaces beats both alternatives
+    assert rep[0.05]["reach_tight_radius"] > rep[0.05]["looped_reach"][0]
+    # the bundle that has to span both joint bodies does not
+    assert rep[0.05]["reach_i"][1] < rep[0.05]["looped_reach"][0]
+    assert rep[0.05]["spread"] > rep[0.50]["spread"]
+
+
+def test_the_readme_quotes_the_shared_loop_table():
+    rep = cable.shared_sweep()
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    assert cable.shared_markdown(rep).splitlines()[2] in text
+    assert "shares length between joints does" in text
+
+
 if __name__ == "__main__":
     main()

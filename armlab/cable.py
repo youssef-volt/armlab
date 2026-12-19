@@ -83,3 +83,107 @@ def slack_markdown(rep):
         "cannot be the coupling they measure."
         % (100.0 * tight["slack"], 100.0 * tight["worst"], 100.0 * tight["mean"]), width=92))
     return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------
+# a bundle that shares length between two joints, which is the coupling the Limits said was absent
+# --------------------------------------------------------------------------
+
+#: radius of one loop shared by two joints, m: a single loop spanning both joint bodies
+SHARED_RADIUS = 0.035
+
+
+def cable_length_shared(q, pair=(4, 5), shared_radius=SHARED_RADIUS, radii=None,
+                        base_run=BASE_RUN):
+    """Cable consumed when two joints share one loop, m.
+
+    A loop anchored on the far side of one joint and following the other only flexes by the *relative*
+    angle, so the pair costs ``r |q_i - q_j|`` where separate loops would cost ``r_i |q_i| + r_j |q_j|``.
+    That is the whole difference, and it is the difference that matters: a constraint on a difference
+    couples the two joints, where a constraint on a sum of absolute values only scales the box.
+    """
+    r = LOOP_RADIUS if radii is None else np.asarray(radii, dtype=float)
+    qq = np.asarray(q, dtype=float)
+    i, j = pair
+    cost = base_run + float(shared_radius * abs(qq[i] - qq[j]))
+    for k in range(6):
+        if k not in (i, j):
+            cost += float(r[k] * abs(qq[k]))
+    return cost
+
+
+def pair_reach(i, j_value, slack, pair=(4, 5), shared_radius=SHARED_RADIUS, steps=41,
+               radii=None, base_run=BASE_RUN):
+    """How much of joint ``i``'s range survives with the shared partner held at ``j_value``."""
+    budget = length_budget(slack, radii, base_run)
+    qs = np.linspace(rb.LIMITS[i, 0], rb.LIMITS[i, 1], steps)
+    ok = 0
+    for q in qs:
+        qq = np.zeros(6)
+        qq[i] = q
+        qq[pair[1]] = j_value
+        if cable_length_shared(qq, pair, shared_radius, radii, base_run) <= budget:
+            ok += 1
+    return ok / steps
+
+
+def shared_sweep(slacks=(0.05, 0.10, 0.20, 0.50), pair=(4, 5), shared_radius=SHARED_RADIUS,
+                 radii=None):
+    """The shared pair's range against the partner's position: a box becomes a parallelogram.
+
+    Three columns per joint: the partner at its negative limit, at zero and at its positive limit. If
+    the three are the same the constraint does not couple them - which is what the looped cable above
+    does. The spread is the coupling, and it is what the box-usage table's numbers look like.
+    """
+    i, j = pair
+    rows = []
+    for slack in slacks:
+        held = [rb.LIMITS[j, 0], 0.0, rb.LIMITS[j, 1]]
+        reaches = [pair_reach(i, v, slack, pair, shared_radius, radii=radii) for v in held]
+        separate = [joint_reach(i, slack, radii=radii), joint_reach(j, slack, radii=radii)]
+        r = LOOP_RADIUS if radii is None else np.asarray(radii, dtype=float)
+        # the same bundle at the radius of the smaller of the two loops it replaces, which is the
+        # other end of the trade: a loop that has to span both joint bodies is a bigger loop
+        tight_radius = float(min(r[i], r[j]))
+        rows.append({"slack": slack, "pair": [i, j],
+                     "held_at": [float(v) for v in held],
+                     "reach_i": reaches, "spread": max(reaches) - min(reaches),
+                     "looped_reach": separate, "tight_radius": tight_radius,
+                     "reach_tight_radius": pair_reach(i, 0.0, slack, pair, tight_radius,
+                                                      radii=radii)})
+    return {"rows": rows, "pair": [i, j], "shared_radius": shared_radius}
+
+
+def shared_markdown(rep):
+    import textwrap
+    i, j = rep["pair"]
+    lines = ["| cable slack | j%d with j%d at %.2f rad | at 0 | at %+.2f rad | spread"
+             " | shared at %.3f m, j%d at 0 | looped, for comparison |"
+             % (i, j, rep["rows"][0]["held_at"][0], rep["rows"][0]["held_at"][2],
+                rep["rows"][0]["tight_radius"], i),
+             "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        lines.append("| %.0f%% | %.0f%% | %.0f%% | %.0f%% | %.0f points | %.0f%% | %.0f%% and %.0f%% |"
+                     % (100.0 * r["slack"], 100.0 * r["reach_i"][0], 100.0 * r["reach_i"][1],
+                        100.0 * r["reach_i"][2], 100.0 * r["spread"],
+                        100.0 * r["reach_tight_radius"],
+                        100.0 * r["looped_reach"][0], 100.0 * r["looped_reach"][1]))
+    lines.append("")
+    tight = rep["rows"][0]
+    lines.append(textwrap.fill(
+        "One loop shared by joints %d and %d costs r |q%d - q%d| instead of r_i |q%d| + r_j |q%d|, so "
+        "the constraint is on a difference and the box becomes a parallelogram: at %.0f%% of slack j%d "
+        "keeps %.0f%% of its range with j%d at its negative limit, %.0f%% with j%d at zero and %.0f%% "
+        "with j%d at its positive limit. The looped cable keeps the same %.0f%% wherever the partner "
+        "is, because a sum of absolute values cannot see it. That is the coupling the Limits said was "
+        "still absent, and it is a property of the routing rather than of the arm. Whether the shared "
+        "bundle also costs range depends on the loop it needs: a loop that has to span both joint "
+        "bodies (%.3f m here) gives j%d %.0f%% at the tightest slack against the looped %.0f%%, while "
+        "the same bundle at %.3f m - the radius of the smaller loop it replaces - gives %.0f%%, which "
+        "is more than either. The coupling is free only if the shared loop can be that small."
+        % (i, j, i, j, i, j, 100.0 * tight["slack"], i, 100.0 * tight["reach_i"][0], j,
+           100.0 * tight["reach_i"][1], j, 100.0 * tight["reach_i"][2], j,
+           100.0 * tight["looped_reach"][0], rep["shared_radius"], i,
+           100.0 * tight["reach_i"][1], 100.0 * tight["looped_reach"][0], tight["tight_radius"],
+           100.0 * tight["reach_tight_radius"]), width=92))
+    return "\n".join(lines)
