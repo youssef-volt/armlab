@@ -42,11 +42,15 @@ machine.
 | numeric IK success from a zero seed | 56.2% |
 | Levenberg-Marquardt success from a zero seed | 58.2% |
 | numeric IK success with 4 restarts | 76.7% |
-| closed form per solve | 0.18 ms |
-| damped least squares per solve | 6.27 ms |
-| Levenberg-Marquardt per solve | 17.6 ms |
+| numeric per solve, against the closed form | about 35x |
 | reachable share of a 1.5 x 1.35 m vertical slice | 37.0% |
 | of that, blocked by the floor or by the arm itself | 9.3% |
+
+The per-solve times used to be in that table in milliseconds, and they are not any more: a wall-clock
+measurement is the one number here a re-run cannot reproduce, so committing it made `results/bench.json`
+differ from a fresh clone's on the third digit every time. What the timing section argues from is the
+ratio, which is stable to a few percent and is what the row above keeps; the milliseconds are printed
+by `armlab bench` and deliberately not committed.
 
 The closed form lands on the joints that made the pose, so the error is machine precision and the
 number is boring on purpose: it is the control that says the geometry, the branch selection and the
@@ -1278,7 +1282,10 @@ That is a routing decision, and it is the one the Limits' sentence about bundles
   count size costs instead: 0.22 mm median, 0.68 mm worst at 4096 counts per revolution, and
   `--path` puts the same number on a whole path (0.23 mm median, 0.48 mm worst on the circle).
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
-  not about damped least squares in general. That is why the restarts column is there.
+  not about damped least squares in general. That is why the restarts column is there. Its per-solve
+  time is wall clock, so it is printed by `armlab bench` and not committed: only the ratio against the
+  closed form is, because that is the number the answer depends on and the only one a re-run
+  reproduces.
 
 ### How wrong the assumed masses would have to be to matter
 

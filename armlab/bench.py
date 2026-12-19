@@ -98,6 +98,10 @@ def numeric(n=1000, seed=0, margin=0.05, start="zeros", solver="dls"):
         "pos_err_median_m": float(np.median(pos_err)) if pos_err else None,
         "rot_err_median_deg": float(np.degrees(np.median(rot_err))) if rot_err else None,
         "reasons": reasons,
+        # the per-solve time is wall clock: it is measured, printed, and deliberately not committed,
+        # because a re-run on the same machine differs in the third digit and a committed number
+        # that cannot be reproduced is worse than one that is not there. The ratio is what the
+        # answer depends on, and that is what the results file keeps.
         "ms_per_solve": round(1000 * dt / n, 3),
     }
 
@@ -630,13 +634,11 @@ def to_markdown(b):
         "| numeric IK success from zeros | %.1f%% |" % (100 * nu["rate"]),
         "| Levenberg-Marquardt success from zeros | %s |" % (
             "%.1f%%" % (100 * b["numeric_lm"]["rate"]) if b.get("numeric_lm") else "not run"),
-        "| Levenberg-Marquardt per solve | %s |" % (
-            "%.2f ms" % b["numeric_lm"]["ms_per_solve"] if b.get("numeric_lm") else "not run"),
         "| numeric IK success with %d restarts | %.1f%% |" % (
             b["numeric_multistart"]["restarts"], 100 * b["numeric_multistart"]["rate"]),
         "| numeric iterations, median | %s |" % nu["iterations_median"],
-        "| closed form per solve | %.3f ms |" % t["closed_form_ms"],
-        "| numeric per solve | %.3f ms |" % t["numeric_ms"],
+        "| numeric per solve, against the closed form | about %dx |" % round(
+            t["numeric_ms"] / t["closed_form_ms"]),
         "| encoder counts per rev, tool error median | %s |" % (
             ", ".join("%d: %.3f mm" % (e["counts"], e["median_mm"]) for e in b["encoder"])
             if b.get("encoder") else "not run"),
@@ -713,15 +715,32 @@ def mass_sensitivity_markdown(rows):
     return "\n".join(lines)
 
 
+def _strip_wall_clock(rep):
+    """Drop the per-solve milliseconds from what gets committed, keeping them in the printout.
+
+    ``results/bench.json`` is the artifact a fresh clone has to reproduce, and a wall-clock
+    measurement is the one number in it that a re-run cannot. The ratio between the two solvers is
+    stable to a few percent and is what the timing section argues from, so it stays.
+    """
+    for key in ("numeric_lm", "numeric"):
+        if isinstance(rep.get(key), dict):
+            rep[key].pop("ms_per_solve", None)
+    if isinstance(rep.get("timing"), dict):
+        for key in ("closed_form_ms", "numeric_ms"):
+            rep["timing"].pop(key, None)
+    return rep
+
+
 def main():
     import os
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     b = run()
+    markdown = to_markdown(b)          # the tables are built while the wall-clock numbers are here
     with open(os.path.join(root, "results", "bench.json"), "w") as fh:
-        json.dump(b, fh, indent=1)
+        json.dump(_strip_wall_clock(b), fh, indent=1)
     with open(os.path.join(root, "results", "bench.md"), "w") as fh:
-        fh.write(to_markdown(b))
-    print(to_markdown(b))
+        fh.write(markdown)
+    print(markdown)
 
 
 if __name__ == "__main__":
