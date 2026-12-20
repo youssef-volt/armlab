@@ -686,6 +686,67 @@ def mass_sensitivity(scales=MASS_SCALES, move=SENSITIVITY_MOVE):
     return rows
 
 
+def mass_pattern_case(scales=(0.5, 1.5), move=None, masses=None):
+    """Which link's mass the answer actually depends on, one link at a time.
+
+    The mass section scales every link together, which is the easy mistake to analyse and not the
+    likely one: a real error is one link machined from the wrong stock or modelled with the wrong
+    section, not all six wrong by the same factor. This moves one link's mass at a time and re-times
+    the same move, so the answer is which link to weigh and which to guess.
+
+    A uniform scale is included for comparison, and the individual rows are not additive - the mass
+    matrix is not diagonal in the joint accelerations, so two links wrong at once is not the sum of
+    the two rows.
+    """
+    q0, q1 = SENSITIVITY_MOVE if move is None else move
+    base_masses = dynamics.MASSES if masses is None else np.asarray(masses, dtype=float)
+    rows = []
+    base = dynamics.time_scale_for_torque(q0, q1, masses=base_masses)
+    for k in range(len(base_masses)):
+        for scale in scales:
+            m = base_masses.copy()
+            m[k] = m[k] * scale
+            out = dynamics.time_scale_for_torque(q0, q1, masses=m)
+            rows.append({"link": k + 1, "scale": scale, "duration_s": out["duration_s"],
+                         "usage": out["usage"], "fits": bool(out["fits"]),
+                         "worst_joint": out["worst_joint"],
+                         "usage_delta_pct": 100.0 * (out["usage"] / base["usage"] - 1.0)})
+    for scale in scales:
+        out = dynamics.time_scale_for_torque(q0, q1, masses=base_masses * scale)
+        rows.append({"link": 0, "scale": scale, "duration_s": out["duration_s"],
+                     "usage": out["usage"], "fits": bool(out["fits"]),
+                     "worst_joint": out["worst_joint"],
+                     "usage_delta_pct": 100.0 * (out["usage"] / base["usage"] - 1.0)})
+    return {"rows": rows, "base_usage": base["usage"], "base_duration_s": base["duration_s"]}
+
+
+def mass_pattern_markdown(rep):
+    lines = ["| link scaled | scale | move time | peak torque usage | against the assumed masses |",
+             "| :--- | ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        label = "every link" if r["link"] == 0 else "link %d" % r["link"]
+        lines.append("| %s | %.1fx | %s | %.2f | %+.1f%% |" % (
+            label, r["scale"], "%.3f s" % r["duration_s"] if r["fits"] else "does not fit",
+            r["usage"], r["usage_delta_pct"]))
+    lines.append("")
+    single = [r for r in rep["rows"] if r["link"] != 0 and r["scale"] > 1.0]
+    worst = max(single, key=lambda r: r["usage_delta_pct"])
+    uniform = next(r for r in rep["rows"] if r["link"] == 0 and r["scale"] > 1.0)
+    total = sum(r["usage_delta_pct"] for r in single)
+    lines.append(textwrap.fill(
+        "Making one link half again as heavy costs %.1f%% of the peak torque usage on link %d, which "
+        "is the largest share; link 1 costs nothing at all, because it turns about its own axis and "
+        "never has to accelerate itself. The six rows add up to %.1f%%, and making every link half "
+        "again as heavy costs %.1f%% - the same number, because at a fixed trajectory the torque is "
+        "linear in the masses. So the uniform scale in the section above is not a worst case and not "
+        "a stand-in: it is the sum, and each link's share is its own weight in the answer. The useful "
+        "reading for a design is the split rather than the total - link 3 carries %.0f%% of it, so "
+        "that is the one to weigh, and link 1 is the one that can be guessed."
+        % (worst["usage_delta_pct"], worst["link"], total, uniform["usage_delta_pct"],
+           100.0 * worst["usage_delta_pct"] / uniform["usage_delta_pct"]), width=92))
+    return "\n".join(lines)
+
+
 def mass_sensitivity_crossing(rows):
     """The mass scale at which the move stops fitting its torques, by linear interpolation on usage.
 

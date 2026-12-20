@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-143%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-147%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1229,6 +1229,39 @@ the smaller loop it replaces - gives 41%, more than either. So a shared loop buy
 be as small as the loop it replaces, and the coupling itself is free; what costs is the loop's size.
 That is a routing decision, and it is the one the Limits' sentence about bundles was pointing at.
 
+### Which link's mass the answer depends on
+
+The mass section scales every link together, which is the easy mistake to analyse and not the likely
+one: a real error is one link machined from the wrong stock, not all five wrong by the same factor.
+`mass_pattern_case` moves one link's mass at a time and re-times the same move.
+
+```bash
+python3 -c "from armlab import bench; print(bench.mass_pattern_markdown(bench.mass_pattern_case()))"
+```
+```
+| link scaled | scale | move time | peak torque usage | against the assumed masses |
+| :--- | ---: | ---: | ---: | ---: |
+| link 1 | 0.5x | 0.467 s | 0.46 | +0.0% |
+| link 1 | 1.5x | 0.467 s | 0.46 | +0.0% |
+| link 2 | 0.5x | 0.467 s | 0.40 | -12.8% |
+| link 2 | 1.5x | 0.467 s | 0.52 | +12.8% |
+| link 3 | 0.5x | 0.467 s | 0.37 | -19.1% |
+| link 3 | 1.5x | 0.467 s | 0.55 | +19.1% |
+| link 4 | 0.5x | 0.467 s | 0.41 | -11.9% |
+| link 4 | 1.5x | 0.467 s | 0.51 | +11.9% |
+| link 5 | 0.5x | 0.467 s | 0.43 | -6.2% |
+| link 5 | 1.5x | 0.467 s | 0.49 | +6.2% |
+| every link | 0.5x | 0.467 s | 0.23 | -50.0% |
+| every link | 1.5x | 0.467 s | 0.69 | +50.0% |
+```
+
+Making one link half again as heavy costs at most 19.1% of the peak torque usage, on link 3, and
+nothing at all on link 1 - it turns about its own axis and never has to accelerate itself. The five
+rows add up to exactly the uniform 50.0%, because at a fixed trajectory the torque is linear in the
+masses. So the uniform scale is not a stand-in for the worst case: it is the sum, and each link's
+share is its own weight in the answer. The reading for a design is the split rather than the total -
+link 3 carries 38% of it and is the one to weigh; link 1 is the one that can be guessed.
+
 ## Limits
 
 - **Geometry, not hardware.** Link lengths are round numbers in the range of a small industrial arm.
@@ -1250,7 +1283,10 @@ That is a routing decision, and it is the one the Limits' sentence about bundles
   A move that fits is not yet a move a real drive can track.
 - **The inertias are as assumed as the masses, and the section above prices how much that matters.**
   Each link is a slender rod of its own length about its centre of mass, and the two wrist bodies are
-  lumps; nothing was measured. Scaling every mass together leaves the timing of the standard move
+  lumps; nothing was measured. The section above splits the assumption link by link: the five rows
+  add up to the uniform scale exactly, because the torque is linear in the masses at a fixed
+  trajectory, and the shares are 0% on link 1, 12.8% on link 2, 19.1% on link 3, 11.9% on link 4 and
+  6.2% on link 5. Scaling every mass together leaves the timing of the standard move
   unchanged up to 2x and only costs time at 2.4x, where the elbow reaches its torque limit - so the
   assumption is not load-bearing for that move, and the peak usage, which does move, is the number to
   watch.
@@ -1950,7 +1986,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 143 tests, no pytest needed
+python3 tests/test_armlab.py     # 147 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

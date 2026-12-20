@@ -1766,5 +1766,33 @@ def test_the_readme_quotes_the_bound():
     assert "guaranteed to keep is 42.0 mm" in flat
 
 
+def test_one_link_at_a_time_adds_up_to_the_uniform_scale():
+    """The claim the section makes: at a fixed trajectory the torque is linear in the masses."""
+    from armlab import bench
+    rep = bench.mass_pattern_case()
+    singles = [r for r in rep["rows"] if r["link"] != 0 and r["scale"] > 1.0]
+    uniform = next(r for r in rep["rows"] if r["link"] == 0 and r["scale"] > 1.0)
+    total = sum(r["usage_delta_pct"] for r in singles)
+    assert abs(total - uniform["usage_delta_pct"]) < 0.05, (total, uniform["usage_delta_pct"])
+    # and it is not vacuous: the shares differ, and one of them is zero
+    shares = sorted(r["usage_delta_pct"] for r in singles)
+    assert shares[0] < 0.01 and shares[-1] > 15.0, shares
+
+
+def test_the_base_link_mass_cannot_change_the_answer():
+    from armlab import bench
+    rows = [r for r in bench.mass_pattern_case()["rows"] if r["link"] == 1]
+    assert all(abs(r["usage_delta_pct"]) < 0.01 for r in rows), rows
+
+
+def test_the_readme_quotes_the_mass_pattern_table():
+    from armlab import bench
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    for line in bench.mass_pattern_markdown(bench.mass_pattern_case()).splitlines():
+        if line.startswith("|"):
+            assert line in text, line
+
+
 if __name__ == "__main__":
     main()
