@@ -187,3 +187,103 @@ def shared_markdown(rep):
            100.0 * tight["reach_i"][1], 100.0 * tight["looped_reach"][0], tight["tight_radius"],
            100.0 * tight["reach_tight_radius"]), width=92))
     return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------
+# one loop spanning more than two joints: the harness's own routing, priced
+# --------------------------------------------------------------------------
+
+#: radius of one loop that spans a whole group of joints, m
+BUNDLE_RADIUS = 0.035
+
+
+def bundle_length(q, joints, radius=BUNDLE_RADIUS, radii=None, base_run=BASE_RUN):
+    """Cable consumed when one loop spans a group of joints, m.
+
+    A loop anchored at both ends of a group flexes by the *spread* of the group's angles, not by the
+    sum of them: turning the whole group together costs nothing, turning one joint against the rest
+    costs the difference. So the group's cost is ``r (max q - min q)`` over the joints it spans, and
+    the joints outside it keep their own loops.
+    """
+    r = LOOP_RADIUS if radii is None else np.asarray(radii, dtype=float)
+    qq = np.asarray(q, dtype=float)
+    group = list(joints)
+    spread = float(np.max(qq[group]) - np.min(qq[group]))
+    cost = base_run + radius * spread
+    for k in range(len(qq)):
+        if k not in group:
+            cost += float(r[k] * abs(qq[k]))
+    return cost
+
+
+def bundle_reach(j, slack, joints, radius=BUNDLE_RADIUS, radii=None, base_run=BASE_RUN):
+    """How much of joint ``j``'s range survives inside a bundle, with the rest of the group free.
+
+    The constraint is on the group's spread, so the group can be anywhere within a window of width
+    ``slack * base_run / radius``; joint ``j`` is only limited where that window cannot cover both it
+    and some position of the others. Written out: ``q_j`` is reachable while it lies inside every
+    other member's range widened by the window, which is what this returns as a fraction.
+    """
+    group = list(joints)
+    if j not in group:
+        raise ValueError("the joint is not in the bundle")
+    window = length_budget(slack, radii, base_run) - base_run
+    window /= radius
+    lo_j, hi_j = rb.LIMITS[j]
+    others = [k for k in group if k != j]
+    lo = max([rb.LIMITS[k, 0] for k in others], default=lo_j) - window
+    hi = min([rb.LIMITS[k, 1] for k in others], default=hi_j) + window
+    lo = max(lo, lo_j)
+    hi = min(hi, hi_j)
+    if hi <= lo:
+        return 0.0
+    return float((hi - lo) / (hi_j - lo_j))
+
+
+def bundle_volume(slack, joints, radius=BUNDLE_RADIUS, samples=20000, seed=0, radii=None,
+                  base_run=BASE_RUN):
+    """What fraction of the group's own joint-space box the bundle allows.
+
+    The per-joint reach above is optimistic, because it lets the rest of the group sit wherever it
+    helps. This samples the group's box uniformly and counts the configurations whose spread fits the
+    window, which is the number that compounds as the bundle spans more joints.
+    """
+    import random
+    rng = random.Random(seed)
+    window = (length_budget(slack, radii, base_run) - base_run) / radius
+    group = list(joints)
+    ok = 0
+    for _ in range(samples):
+        qs = [rng.uniform(rb.LIMITS[j, 0], rb.LIMITS[j, 1]) for j in group]
+        if max(qs) - min(qs) <= window:
+            ok += 1
+    return ok / samples
+
+
+def bundle_sweep(slacks=(0.05, 0.10, 0.20, 0.50), groups=((4, 5), (3, 4, 5), (2, 3, 4, 5)),
+                 radius=BUNDLE_RADIUS, radii=None, base_run=BASE_RUN, samples=20000):
+    """Range kept per joint as the bundle spans more of the arm, at four slacks."""
+    rows = []
+    for group in groups:
+        for slack in slacks:
+            shares = [bundle_reach(j, slack, group, radius, radii) for j in group]
+            rows.append({"group": tuple(group), "slack": slack, "shares": shares,
+                         "volume": bundle_volume(slack, group, radius, samples=samples,
+                                                 radii=radii, base_run=base_run),
+                         "worst": min(shares), "mean": float(np.mean(shares)),
+                         "window_deg": 57.29577951308232 * (length_budget(slack, radii) - base_run)
+                         / radius})
+    return {"rows": rows, "radius": radius}
+
+
+def bundle_markdown(rep) -> str:
+    lines = ["| bundle spans | slack | window | joint-space box allowed | " + " | ".join(
+                 "j%d" % j for j in range(6)) + " | worst | mean |",
+             "| --- | ---: | ---: | ---: | " + " | ".join("---:" for _ in range(6)) + " | ---: | ---: |"]
+    for r in rep["rows"]:
+        shares = {j: s for j, s in zip(r["group"], r["shares"])}
+        cells = ["%.0f%%" % (100.0 * shares[j]) if j in shares else "-" for j in range(6)]
+        lines.append("| %s | %.0f%% | %.0f deg | %.1f%% | %s | %.0f%% | %.0f%% |" % (
+            "-".join("j%d" % j for j in r["group"]), 100.0 * r["slack"], r["window_deg"],
+            100.0 * r["volume"], " | ".join(cells), 100.0 * r["worst"], 100.0 * r["mean"]))
+    return "\n".join(lines)

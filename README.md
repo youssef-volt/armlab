@@ -1229,6 +1229,47 @@ the smaller loop it replaces - gives 41%, more than either. So a shared loop buy
 be as small as the loop it replaces, and the coupling itself is free; what costs is the loop's size.
 That is a routing decision, and it is the one the Limits' sentence about bundles was pointing at.
 
+### One bundle over more than two joints, which is what a harness actually is
+
+The pair above is the smallest shared bundle. A real harness is one run of cable along the arm, and a
+loop that spans a group of joints costs the *spread* of the group's angles rather than the sum of them:
+turning the whole group together is free, and turning one joint against the rest costs the difference.
+`cable.bundle_sweep` prices that for a pair, a triple and the whole wrist chain, at four slacks:
+
+```bash
+python3 -c "from armlab import cable; print(cable.bundle_markdown(cable.bundle_sweep()))"
+```
+```
+| bundle spans | slack | window | joint-space box allowed | j0 | j1 | j2 | j3 | j4 | j5 | worst | mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| j4-j5 | 5% | 29 deg | 16.2% | - | - | - | - | 100% | 80% | 80% | 90% |
+| j4-j5 | 10% | 57 deg | 31.7% | - | - | - | - | 100% | 95% | 95% | 98% |
+| j4-j5 | 20% | 115 deg | 60.9% | - | - | - | - | 100% | 100% | 100% | 100% |
+| j4-j5 | 50% | 286 deg | 99.9% | - | - | - | - | 100% | 100% | 100% | 100% |
+| j3-j4-j5 | 5% | 29 deg | 2.0% | - | - | - | 80% | 100% | 80% | 80% | 86% |
+| j3-j4-j5 | 10% | 57 deg | 7.8% | - | - | - | 95% | 100% | 95% | 95% | 97% |
+| j3-j4-j5 | 20% | 115 deg | 28.5% | - | - | - | 100% | 100% | 100% | 100% | 100% |
+| j3-j4-j5 | 50% | 286 deg | 95.7% | - | - | - | 100% | 100% | 100% | 100% | 100% |
+| j2-j3-j4-j5 | 5% | 29 deg | 0.2% | - | - | 96% | 80% | 100% | 80% | 80% | 89% |
+| j2-j3-j4-j5 | 10% | 57 deg | 1.8% | - | - | 100% | 95% | 100% | 95% | 95% | 98% |
+| j2-j3-j4-j5 | 20% | 115 deg | 13.6% | - | - | 100% | 100% | 100% | 100% | 100% | 100% |
+| j2-j3-j4-j5 | 50% | 286 deg | 92.8% | - | - | 100% | 100% | 100% | 100% | 100% | 100% |
+```
+
+Two of those columns disagree, and the disagreement is the finding. The per-joint columns are
+optimistic, because they let the rest of the group sit wherever it helps: j2 keeps 96% of its range in
+a four-joint bundle at 5% of slack, and j4 keeps 100%, because both can lean on a partner narrower than
+they are. The joint-space column asks the question a cell actually asks - of the whole box the group
+could be asked to occupy, how much does the bundle allow - and it compounds: 16.2% for a pair at 5% of
+slack, 2.0% for three joints, 0.2% for four. An order of magnitude goes with each joint the bundle
+spans, because the constraint is on one spread and every joint added multiplies the space that spread
+has to cover.
+
+So a harness that shares one loop across the wrist chain is not the pair in the section above with one
+more joint on it: it costs the group nine tenths of its box per joint added, at a slack a real harness
+would call generous. The routing drawing decides, and this is the shape of the answer it has to
+produce.
+
 ### Which link's mass the answer depends on
 
 The mass section scales every link together, which is the easy mistake to analyse and not the likely
@@ -1321,8 +1362,11 @@ link 3 carries 38% of it and is the one to weigh; link 1 is the one that can be 
   measures, so that coupling is the arm's own geometry. A bundle that shares length between joints does
   couple them, and it is modelled now: one shared loop costs `r |q_i - q_j|`, so at 5% of slack the
   wrist roll keeps 0% of its range with its partner at either limit and 27% with the partner at zero.
-  The shared loop is one loop at one radius between one pair; a real harness's sharing is a routing
-  drawing, and where it shares is a design choice this package does not make for you.
+  The shared loop is one loop at one radius between one pair, and a bundle can span a group
+  (`cable.bundle_sweep`, the section above): the cost is then the group's spread, and the joint-space box
+  it allows falls by an order of magnitude with each joint added - 16.2% for a pair at 5% of slack, 2.0%
+  for three, 0.2% for four. Where a real harness shares is a routing drawing, and this package does not
+  draw it.
 - **The reachability slice is a slice.** One orientation, one plane. `reach --pitches` measures what
   that costs: pitching the tool 90 degrees about the y axis keeps 89.0% of the down-facing cells and
   reaches 38.5% of the window against 35.5%, so the map moves rather than shrinks. A task that has to

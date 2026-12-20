@@ -1794,5 +1794,41 @@ def test_the_readme_quotes_the_mass_pattern_table():
             assert line in text, line
 
 
+def test_a_bundle_over_a_group_costs_the_spread_and_not_the_sum():
+    # the physical control: turning the whole group together consumes no cable at all
+    together = np.zeros(6)
+    together[3:6] = 0.4
+    apart = np.zeros(6)
+    apart[3] = 0.4
+    apart[4] = 0.2
+    r = cable.LOOP_RADIUS
+    same = cable.bundle_length(together, (3, 4, 5))
+    split = cable.bundle_length(apart, (3, 4, 5))
+    assert abs(same - cable.BASE_RUN) < 1e-12, same
+    assert split > same, (same, split)
+
+
+def test_the_bundle_volume_falls_with_every_joint_it_spans():
+    small = cable.bundle_volume(0.05, (4, 5))
+    middle = cable.bundle_volume(0.05, (3, 4, 5))
+    big = cable.bundle_volume(0.05, (2, 3, 4, 5))
+    assert small > 5.0 * middle > 25.0 * big, (small, middle, big)
+
+
+def test_the_per_joint_reach_is_the_optimistic_half_of_the_answer():
+    # the joint-space measure has to be no larger than the product of the marginal shares, or the two
+    # columns are not measuring the same constraint
+    rep = cable.bundle_sweep(slacks=(0.05,), groups=((3, 4, 5),))
+    row = rep["rows"][0]
+    assert row["volume"] <= float(np.prod(row["shares"])) + 1e-9, row
+
+
+def test_the_readme_quotes_the_bundle_table():
+    text = " ".join(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                      "README.md")).read().split())
+    for line in cable.bundle_markdown(cable.bundle_sweep()).splitlines():
+        assert " ".join(line.split()) in text, line
+
+
 if __name__ == "__main__":
     main()
