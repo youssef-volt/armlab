@@ -284,6 +284,77 @@ def table_thickness_markdown(rep):
     return "\n".join(lines)
 
 
+#: how far each joint can carry a point: the chain length from that joint to the tool flange, m.
+#: A rotation about joint j moves any point downstream of it by at most ``|dq_j|`` times that point's
+#: distance from the joint, and no point is further from joint j than the chain length below it. So
+#: this array, which depends on the link lengths and not on the pose, is a sound bound on the
+#: clearance's sensitivity to each joint - which is what turns a sampled clearance into a guarantee.
+DOWNSTREAM_M = np.array([rb.L1 + rb.L2 + rb.L3 + rb.L6,
+                         rb.L2 + rb.L3 + rb.L6,
+                         rb.L3 + rb.L6,
+                         rb.L6, rb.L6, rb.L6])
+
+
+def clearance_sensitivity(radii=None) -> np.ndarray:
+    """Metres of clearance change per radian of each joint, as an upper bound, m/rad.
+
+    Two capsule surfaces are involved in a pair clearance, so the bound is doubled: each end can
+    move, and each moves by at most its joint's contribution. The floor clearance involves one
+    moving surface, but the same doubled number is used for both so a single figure covers the worst
+    pair on the arm.
+    """
+    r = RADII if radii is None else np.asarray(radii, dtype=float)
+    return 2.0 * (DOWNSTREAM_M + float(np.max(r)))
+
+
+def path_clearance_bound(qs, radii=None, table=None) -> dict:
+    """What the sampled clearances of a path are worth: a bound on what happens between samples.
+
+    ``path --refine`` splits a path until each interval is short compared with its own clearance, and
+    the Limits say why that is a heuristic: it bounds the gap by assuming how fast clearance can
+    change. This does not assume. The clearance is a Lipschitz function of the joint angles with the
+    constant `clearance_sensitivity`, so over an interval whose joints move by ``dq`` the clearance
+    can change by at most ``sum_j |dq_j| * R_j``, and the true minimum over the interval is at least
+    the smaller of the two sampled values minus that. The minimum of those over the path is a
+    clearance the path cannot get inside, whatever happens between the samples.
+    """
+    qs = np.asarray(qs, dtype=float)
+    if qs.ndim != 2 or qs.shape[0] < 2:
+        raise ValueError("a path is at least two poses")
+    R = clearance_sensitivity(radii)
+    sampled = []
+    for q in qs:
+        c = worst(q, radii=radii, table=table)[1]
+        sampled.append(c)
+    bounds = []
+    for k in range(len(qs) - 1):
+        dq = np.abs(qs[k + 1] - qs[k])
+        bounds.append(float(np.dot(dq, R)))
+    guaranteed = [min(sampled[k], sampled[k + 1]) - bounds[k] for k in range(len(bounds))]
+    k_min = int(np.argmin(guaranteed))
+    return {"poses": len(qs), "sensitivity_m_per_rad": R.tolist(),
+            "sampled_min_m": float(min(sampled)), "sampled_min_index": int(np.argmin(sampled)),
+            "worst_interval_bound_m": float(max(bounds)),
+            "guaranteed_min_m": float(guaranteed[k_min]),
+            "guaranteed_index": k_min,
+            "interval_bounds_m": bounds, "sampled_m": sampled}
+
+
+def path_clearance_bound_markdown(rep) -> str:
+    return textwrap.fill(
+        "Over %d poses the sampled clearances bottom out at %.1f mm, and the largest change one "
+        "interval of this path can hide is %.1f mm, so the clearance this path is guaranteed to keep "
+        "is %.1f mm - at interval %d. That is a bound and not a heuristic: the clearance is Lipschitz "
+        "in the joint angles with the constants in `clearance_sensitivity`, so no interpolation "
+        "between the samples can be closer than the sampled value minus the interval's own bound. "
+        "The price is visible: the guarantee is %.1f mm below the sampled minimum, where `path "
+        "--refine`'s heuristic error on this path was under a millimetre. A guarantee is worth what "
+        "it costs, and what it costs here is that much margin."
+        % (rep["poses"], 1000.0 * rep["sampled_min_m"], 1000.0 * rep["worst_interval_bound_m"],
+           1000.0 * rep["guaranteed_min_m"], rep["guaranteed_index"],
+           1000.0 * (rep["sampled_min_m"] - rep["guaranteed_min_m"])), width=92)
+
+
 def to_markdown(q, radii=None) -> str:
     radii = RADII if radii is None else np.asarray(radii, dtype=float)
     c = clearances(q, radii)

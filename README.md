@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-139%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-143%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -748,6 +748,40 @@ a few millimetres swamps it. It is also not zero, and the two paths it came clos
 ones where the clearance changes fastest along the path, which is exactly the case the rule's own
 wording warns about. A path designed to a millimetre of clearance is relying on the heuristic, and
 this table is how much it is relying on it.
+
+### What a bound on that gap costs, instead of a heuristic
+
+The Limits say the refine rule "bounds that gap rather than removing it - the bound is a heuristic on
+how fast clearance can change, not a proof". It does not have to be a heuristic. The clearance is a
+Lipschitz function of the joint angles: a rotation about a joint moves any point downstream of it by
+at most the angle times that point's distance from the joint, and no point is further from joint `j`
+than the chain length below it. So the clearance can change by at most
+`sum_j |dq_j| R_j` over an interval, with `R_j` the chain length from joint `j` to the tool plus the
+largest capsule radius, doubled because both surfaces of a pair can move. That is a bound and not an
+estimate, and it needs no assumption about the path.
+
+```bash
+python3 -c "from armlab import collision, path; import numpy as np; qs = path.line(np.array([0.3,-0.4,0.9,0.0,0.6,0.0]), np.array([0.8,0.2,1.3,0.5,1.0,0.4])); print(collision.path_clearance_bound_markdown(collision.path_clearance_bound(qs)))"
+```
+```
+Over 101 poses the sampled clearances bottom out at 65.2 mm, and the largest change one
+interval of this path can hide is 23.2 mm, so the clearance this path is guaranteed to keep
+is 42.0 mm - at interval 99. That is a bound and not a heuristic: the clearance is Lipschitz
+in the joint angles with the constants in `clearance_sensitivity`, so no interpolation
+between the samples can be closer than the sampled value minus the interval's own bound. The
+price is visible: the guarantee is 23.2 mm below the sampled minimum, where `path
+--refine`'s heuristic error on this path was under a millimetre. A guarantee is worth what
+it costs, and what it costs here is that much margin.
+```
+
+Twenty-three millimetres of margin for a guarantee, against 0.62 mm of measured error for the
+heuristic, on the same arm and the same kind of path. That is the trade the Limits entry was
+describing without pricing: the heuristic is twenty to forty times closer to the truth and carries no
+guarantee at all, and the bound is exact and buys nothing until the clearance is worth that much
+margin. A cell that can afford 25 mm of clearance should use the bound and stop arguing about
+sampling; one that cannot is relying on a heuristic and should say so. The bound is deliberately
+crude - `R_j` uses the chain length rather than the pose's own geometry, because a pose-dependent
+version is no longer a constant of the arm - and it is the reason the number is large.
 
 ### What the linearised fit leaves behind
 
@@ -1916,7 +1950,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 139 tests, no pytest needed
+python3 tests/test_armlab.py     # 143 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

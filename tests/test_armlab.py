@@ -1715,5 +1715,56 @@ def test_the_readme_quotes_the_encoder_table():
     assert "39.11 mm, 13% worse" in flat
 
 
+def test_the_clearance_bound_is_never_violated_by_a_dense_sampling():
+    """The bound's whole claim: no pose between two samples can be closer than it says."""
+    import numpy as np
+    from armlab import collision, path
+    qs = path.line(np.array([0.3, -0.4, 0.9, 0.0, 0.6, 0.0]),
+                   np.array([0.8, 0.2, 1.3, 0.5, 1.0, 0.4]))
+    rep = collision.path_clearance_bound(qs)
+    # ten times as many poses, all of them between the ones the bound saw
+    dense = path.line(np.array([0.3, -0.4, 0.9, 0.0, 0.6, 0.0]),
+                      np.array([0.8, 0.2, 1.3, 0.5, 1.0, 0.4]), n=1001)
+    dense_min = min(collision.worst(q)[1] for q in dense)
+    assert dense_min >= rep["guaranteed_min_m"] - 1e-12, (dense_min, rep["guaranteed_min_m"])
+    # and it is not vacuous: the guarantee is positive and below the sampled minimum
+    assert 0.0 < rep["guaranteed_min_m"] < rep["sampled_min_m"]
+
+
+def test_the_clearance_bound_scales_with_the_step_taken():
+    import numpy as np
+    from armlab import collision, path
+    p0 = np.array([0.3, -0.4, 0.9, 0.0, 0.6, 0.0])
+    p1 = np.array([0.8, 0.2, 1.3, 0.5, 1.0, 0.4])
+    coarse = collision.path_clearance_bound(path.line(p0, p1, n=11))
+    fine = collision.path_clearance_bound(path.line(p0, p1, n=101))
+    # ten times the samples, a tenth of the per-interval bound
+    assert coarse["worst_interval_bound_m"] > 5.0 * fine["worst_interval_bound_m"]
+    assert fine["guaranteed_min_m"] > coarse["guaranteed_min_m"]
+
+
+def test_the_sensitivity_is_the_chain_length_doubled():
+    import numpy as np
+    from armlab import collision, robot
+    R = collision.clearance_sensitivity()
+    assert R[0] == 2.0 * (robot.L1 + robot.L2 + robot.L3 + robot.L6 + np.max(collision.RADII))
+    assert R[5] == 2.0 * (robot.L6 + np.max(collision.RADII))
+    assert np.all(np.diff(R[:4]) < 0.0)          # each joint carries less of the chain than the one below
+    assert np.all(np.diff(R) <= 0.0)             # and the three wrist joints carry the tool stub only
+
+
+def test_the_readme_quotes_the_bound():
+    from armlab import collision, path
+    import numpy as np
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    qs = path.line(np.array([0.3, -0.4, 0.9, 0.0, 0.6, 0.0]),
+                   np.array([0.8, 0.2, 1.3, 0.5, 1.0, 0.4]))
+    md = collision.path_clearance_bound_markdown(collision.path_clearance_bound(qs))
+    assert md in text
+    flat = " ".join(text.split())
+    assert "guaranteed to keep is 42.0 mm" in flat
+
+
 if __name__ == "__main__":
     main()
