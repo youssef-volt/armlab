@@ -50,6 +50,19 @@ def cmd_solve(args):
                           "solutions": len(sols)}, indent=1))
 
 
+def cmd_motor_shape(args):
+    """What the shape of the motor's torque-speed curve is worth, at the same two endpoints."""
+    from . import dynamics
+    q0 = np.array(args.q0, dtype=float)
+    q1 = np.array(args.q1, dtype=float)
+    rows = dynamics.motor_shape_sweep(q0, q1, payload_kg=args.payload)
+    if args.json:
+        print(json.dumps({"rows": rows}, indent=1))
+        return rows
+    print(dynamics.motor_shape_markdown(rows))
+    return rows
+
+
 def cmd_timing(args):
     """How long a joint move takes once speed and acceleration are limited."""
     q0 = np.array(args.q0, dtype=float)
@@ -705,6 +718,13 @@ def main(argv=None):
     sm.add_argument("--json", action="store_true")
     sm.set_defaults(func=cmd_smooth)
 
+    ms = sub.add_parser("motor-shape",
+                        help="what the shape of the motor curve is worth at the same stall and no-load")
+    ms.add_argument("--q0", type=float, nargs=6, default=[0.0, -0.6, 1.2, 0.0, 0.6, 0.0])
+    ms.add_argument("--q1", type=float, nargs=6, default=[0.6, 0.3, 0.6, 0.6, -0.3, 1.0])
+    ms.add_argument("--payload", type=float, default=0.0)
+    ms.add_argument("--json", action="store_true")
+    ms.set_defaults(func=cmd_motor_shape)
     t = sub.add_parser("timing", help="time a joint move against speed and acceleration limits")
     t.add_argument("q0", type=float, nargs=6, metavar="q0")
     t.add_argument("q1", type=float, nargs=6, metavar="q1")

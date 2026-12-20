@@ -295,11 +295,24 @@ def motor_torque_available(qd, motor):
     current, so the curve is close to a straight line from stall torque at zero speed to nothing at
     the no-load speed. ``motor`` is ``{"stall": per-joint N*m, "no_load": per-joint rad/s}``. A flat
     torque limit - what the rest of this package uses - is the curve of a motor that does not exist.
+
+    The straight line is one curve among several, and the Limits used to call it "the most favourable
+    curve the limits allow". It is not: a drive that holds stall torque to a corner speed and then
+    holds constant power above it delivers more torque at every speed between the corner and no-load,
+    at the same two endpoints. ``motor["corner_frac"]`` is that corner as a fraction of the no-load
+    speed, and the section above prices what the shape is worth. Absent, the curve is the line, which
+    is what every table published before that section was computed with.
     """
     stall = np.asarray(motor["stall"], dtype=float)
     no_load = np.asarray(motor["no_load"], dtype=float)
-    frac = np.abs(np.asarray(qd, dtype=float)) / no_load
-    return np.maximum(stall * (1.0 - frac), 1e-3 * stall)
+    speed = np.abs(np.asarray(qd, dtype=float))
+    corner = motor.get("corner_frac")
+    if corner is None:
+        frac = speed / no_load
+        return np.maximum(stall * (1.0 - frac), 1e-3 * stall)
+    corner_speed = float(corner) * no_load
+    flat = np.where(speed <= corner_speed, stall, stall * corner_speed / np.maximum(speed, 1e-9))
+    return np.maximum(flat, 1e-3 * stall)
 
 
 def _peak_usage(ts, qs, payload_kg, limits, motor=None, friction=None,
@@ -552,3 +565,44 @@ def gearbox_markdown(eff):
         % (100.0 * eff["efficiency"], eff["k_hi"], pose_share, last["worst_joint"],
            100.0 * (1.0 / eff["efficiency"] - 1.0), 100.0 * last["usage"]), width=92))
     return "\n".join(lines)
+
+#: the corner speeds the motor curve's shape is priced at, as a fraction of the no-load speed. 1.0 is
+#: a drive that holds stall torque all the way to no-load - the flat curve - and None is the straight
+#: line the package shipped with.
+MOTOR_CORNERS = (0.2, 0.4, 0.6, 0.8, 1.0)
+
+
+def motor_shape_sweep(q0, q1, payload_kg=0.0, corners=MOTOR_CORNERS, samples=101):
+    """What the shape of the motor curve is worth, at the same stall torque and no-load speed.
+
+    The Limits used to say the straight line is "the most favourable curve the limits allow". It is
+    not, and this is the measurement: a constant-torque-then-constant-power drive has the same two
+    endpoints and more torque at every speed in between, so it is faster, while a drive that gives up
+    its torque early is slower. The straight line is the comparison, and the flat curve at corner 1.0
+    is the control that says the knee code does what it says.
+    """
+    line_motor = {"stall": TORQUE_LIMITS, "no_load": np.array([12.0, 12.0, 12.0, 3.0, 3.0, 3.0])}
+    from . import timing
+    line_motor["no_load"] = np.asarray(timing.VMAX, dtype=float)
+    base = time_scale_for_torque(q0, q1, payload_kg=payload_kg, motor=line_motor, samples=samples)
+    rows = [{"corner_frac": None, "scale": base["scale"], "duration_s": base["duration_s"],
+             "of_line_pct": 100.0, "usage_at_speed_limited_time": base["usage_at_speed_limited_time"]}]
+    for corner in corners:
+        r = time_scale_for_torque(q0, q1, payload_kg=payload_kg,
+                                  motor={**line_motor, "corner_frac": corner}, samples=samples)
+        rows.append({"corner_frac": corner, "scale": r["scale"], "duration_s": r["duration_s"],
+                     "of_line_pct": 100.0 * r["scale"] / base["scale"],
+                     "usage_at_speed_limited_time": r["usage_at_speed_limited_time"]})
+    return rows
+
+
+def motor_shape_markdown(rows) -> str:
+    out = ["| motor curve | time scale | move time | against the straight line |",
+           "| --- | ---: | ---: | ---: |"]
+    for r in rows:
+        name = ("straight line to no-load" if r["corner_frac"] is None
+                else "corner at %.1f of no-load" % r["corner_frac"])
+        out.append("| %s | %.3f | %.3f s | %.1f%% |" % (
+            name, r["scale"], r["duration_s"], r["of_line_pct"]))
+    return "\n".join(out)
+

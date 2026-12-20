@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-150%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-156%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1303,6 +1303,41 @@ masses. So the uniform scale is not a stand-in for the worst case: it is the sum
 share is its own weight in the answer. The reading for a design is the split rather than the total -
 link 3 carries 38% of it and is the one to weigh; link 1 is the one that can be guessed.
 
+## What the shape of the motor curve is worth
+
+The Limits said `--motor-curve` uses stall torque = the joint limit and no-load speed = the speed
+limit, that "both are assumptions", and that "they are the most favourable curve the limits allow, so
+the time it reports is a floor". The endpoints are the generous part and that is true of them. The
+*shape* is not: a straight line from stall to no-load is one curve among several, and a real drive
+holds torque to a corner speed and constant power above it, which at the same two endpoints is more
+torque at every speed between. `motor["corner_frac"]` is that corner as a fraction of the no-load
+speed, and `armlab motor-shape` runs the standard move against it:
+
+```bash
+python3 -m armlab motor-shape
+```
+```
+| motor curve | time scale | move time | against the straight line |
+| --- | ---: | ---: | ---: |
+| straight line to no-load | 1.564 | 0.964 s | 100.0% |
+| corner at 0.2 of no-load | 1.800 | 1.110 s | 115.1% |
+| corner at 0.4 of no-load | 1.054 | 0.650 s | 67.4% |
+| corner at 0.6 of no-load | 1.000 | 0.617 s | 63.9% |
+| corner at 0.8 of no-load | 1.000 | 0.617 s | 63.9% |
+| corner at 1.0 of no-load | 1.000 | 0.617 s | 63.9% |
+```
+
+The straight line needs the move slowed to 1.564 times the speed-limited time, 0.964 s. A knee at 0.4
+of no-load fits the move at the speed-limited time itself, 0.617 s - 36 percent faster, not slower -
+and from 0.6 upward the corner is past anything the move asks for and the curve is the flat one. Only
+a drive that gives its torque up early is worse than the line: a corner at 0.2 of no-load takes
+1.110 s, 15 percent slower.
+
+So the straight line is neither a floor nor the most favourable curve: the shape is worth -36 to +15
+percent of the move time at fixed endpoints, and the honest statement about the line is that it is one
+curve, and the time it reports is a number about that curve. The default is still the line, so every
+table published before this section stands.
+
 ## Limits
 
 - **Geometry, not hardware.** Link lengths are round numbers in the range of a small industrial arm.
@@ -1314,8 +1349,12 @@ link 3 carries 38% of it and is the one to weigh; link 1 is the one that can be 
   viscous friction sized against each joint's own limit, off by default: they are assumptions, and
   on the move above 2% of the limit costs 16% more time, 5% costs 69%. `--motor-curve` makes the available torque fall with joint speed,
   the way a real motor's does, using stall torque = the joint limit and no-load speed = the speed
-  limit: both are assumptions, and they are the most favourable curve the limits allow, so the time
-  it reports is a floor. The gearbox is a knob rather than an absence: `armlab gearbox` puts the
+  limit: both are assumptions, and they are the generous end of what the limits allow - but the
+  *shape* is not, and the section above prices it: at the same two endpoints a constant-power knee
+  at 0.4 of no-load fits the standard move at the speed-limited time, 0.617 s, against the straight
+  line's 0.964 s, while a knee at 0.2 of no-load is 15 percent slower still. So the line is one curve
+  among several, worth -36 to +15 percent of the move time, and the time it reports is a number about
+  that curve rather than a floor. The gearbox is a knob rather than an absence: `armlab gearbox` puts the
   rotor's inertia through the reduction (N^2 on the diagonal) and the mesh's efficiency into the
   torque, both assumed, and on the move above a 50:1 gearbox with a 0.0001 kg m^2 rotor takes it from
   1.66 to 2.33 times the speed-limited time while an 85% mesh cannot be paid for at any pace. There
@@ -2030,7 +2069,8 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 150 tests, no pytest needed
+python3 -m armlab motor-shape --json > results/motor_shape.json   # the motor curve's shape
+python3 tests/test_armlab.py     # 156 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

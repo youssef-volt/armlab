@@ -1830,5 +1830,39 @@ def test_the_readme_quotes_the_bundle_table():
         assert " ".join(line.split()) in text, line
 
 
+# the shape of the motor curve, at the same stall and no-load endpoints
+_MOTOR_SHAPE = {}
+
+
+def _motor_shape():
+    if "rows" not in _MOTOR_SHAPE:
+        q0 = np.array([0.0, -0.6, 1.2, 0.0, 0.6, 0.0])
+        q1 = np.array([0.6, 0.3, 0.6, 0.6, -0.3, 1.0])
+        _MOTOR_SHAPE["rows"] = dynamics.motor_shape_sweep(q0, q1)
+    return _MOTOR_SHAPE["rows"]
+
+
+def test_the_straight_line_is_not_the_most_favourable_curve():
+    rows = {r["corner_frac"]: r for r in _motor_shape()}
+    assert rows[0.4]["scale"] < rows[None]["scale"], (rows[0.4], rows[None])
+
+
+def test_a_low_corner_is_worse_than_the_line_which_is_the_other_direction():
+    rows = {r["corner_frac"]: r for r in _motor_shape()}
+    assert rows[0.2]["scale"] > rows[None]["scale"], (rows[0.2], rows[None])
+
+
+def test_a_corner_at_no_load_is_the_flat_curve_and_fits_at_the_speed_limited_time():
+    rows = {r["corner_frac"]: r for r in _motor_shape()}
+    assert rows[1.0]["scale"] == 1.0 and rows[0.8]["scale"] == 1.0, rows[1.0]
+
+
+def test_the_readme_quotes_the_motor_shape_table():
+    text = " ".join(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                      "README.md")).read().split())
+    for line in dynamics.motor_shape_markdown(_motor_shape()).splitlines():
+        assert " ".join(line.split()) in text, line
+
+
 if __name__ == "__main__":
     main()
