@@ -2030,7 +2030,7 @@ python3 -m armlab urdf --out arm.urdf --check-q 0.3 -0.4 0.7 1.1 -0.5 0.2   # th
 python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   # with the friction written in
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
-python3 tests/test_armlab.py     # 147 tests, no pytest needed
+python3 tests/test_armlab.py     # 150 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
