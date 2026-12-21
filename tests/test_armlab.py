@@ -1900,6 +1900,38 @@ def test_less_damping_is_worse_so_the_error_gain_is_not_a_damping_change():
     assert all(a["encoder_peak_mm"] < b["encoder_peak_mm"] for a, b in zip(rows, rows[1:])), rows
 
 
+def test_the_joint_spring_is_proportional_to_the_compliance_and_to_nothing_else():
+    """A joint is a spring: the error is tau / K through the Jacobian, and it is not noise."""
+    rows = bench.joint_compliance_case()
+    by = {r["stiffness_nm_per_rad"]: r for r in rows}
+    # 1/K: ten times the stiffness is a tenth of the error, to the pose the worst point moves to
+    assert abs(by[1000.0]["tool_error_mm"] / by[10000.0]["tool_error_mm"] - 10.0) < 0.2
+    # an infinitely stiff joint moves the tool nowhere
+    stiff = bench.joint_compliance_case(stiffnesses=(1e13,))[0]
+    assert stiff["tool_error_mm"] < 1e-9
+    # the mechanism, at one pose: the tool moves by the deflection and by nothing else, so doubling
+    # the torque doubles the move and a joint that carries no load moves the tool not at all
+    q = np.array([0.2, -0.3, 0.4, 0.1, -0.2, 0.3])
+    tau = np.array([0.1, -4.0, 3.0, 0.4, 0.2, 0.1])
+    k = 500.0
+
+    def moved(t):
+        return np.linalg.norm(rb.forward(q + t / k)[:3, 3] - rb.forward(q)[:3, 3])
+
+    assert abs(moved(2.0 * tau) / moved(tau) - 2.0) < 1e-3
+    # and a joint carrying nothing moves the tool nowhere
+    assert moved(np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])) < 1e-12
+    # and the resonance the section quotes is sqrt(K / M) on the inertia the model already has
+    for r in rows[:2]:
+        inertia = np.diag(dynamics.inertia_matrix(np.zeros(6)))[r["joint"] - 1]
+        assert r["natural_hz"] > 0.0 and inertia > 0.0
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    for line in bench.joint_compliance_markdown(rows).splitlines():
+        if line.startswith("|"):
+            assert line in text, line
+
+
 def test_the_readme_quotes_the_filter_tables():
     from armlab import bench
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

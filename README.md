@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-159%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-160%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1437,8 +1437,15 @@ table published before this section stands.
   differentiates what its encoder measures, so resolution lands in the damping term before it lands
   in the error - at 4096 counts the tool error is unchanged (34.54 mm against 34.50) and the loop
   asks for 66% more torque, and it takes 1024 counts to move the error, where the drive saturates
-  and the error is 13% worse. The encoder model is rounding to a count, with no interpolation, no
-  filtering and no compliance between the joint and the sensor.
+  and the error is 13% worse. The encoder model is rounding to a count, with no interpolation and no
+  filtering - and the compliance between the joint and the sensor is priced in the section below
+  (`bench.joint_compliance_case`): the torque the dynamics already computes deflects the joint by
+  `tau / K`, and at 1000 N m/rad that is 3.76 mm of tool error on the standard move, more than the
+  encoder's 0.22 mm and far more than the calibration's 2 um, and unlike either it is proportional to
+  the torque, so it is largest where the arm works hardest and no calibration measured at low torque
+  removes it. The same section reports the joint's own locked resonance, which at these stiffnesses
+  sits inside the loop's bandwidth. What is still not modelled is a flexible link (only the joint is a
+  spring), the motor side of the inertia, and a stiffness that varies with the load and the angle.
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there. Its per-solve
   time is wall clock, so it is printed by `armlab bench` and not committed: only the ratio against the
@@ -2098,6 +2105,50 @@ through the move, and this repository has not isolated it: the measurement stand
 open. The next thing to run is the same sweep with the reference's velocity also filtered, which
 separates the loop's response from the reference's.
 
+## The joint's own spring, which is the error no calibration takes out
+
+The Limits say the encoder model has no compliance between the joint and the sensor. A harmonic drive
+is a spring: the torque the dynamics already computes deflects the joint by `tau / K`, and the tool
+moves by that deflection through the arm's own Jacobian. Nothing has to be simulated - the torque is
+the one the timing tables already produce, and the deflection is one multiplication.
+
+What makes it different from every other error in this README is that it is proportional to the
+torque. It is not noise, so it does not average out; it is largest exactly where the arm is working
+hardest, so it is not what a calibration measures either, because a calibration is done at the torque
+it is done at. The stiffness is an assumption, so it is swept:
+
+```bash
+python3 -c "from armlab import bench; print(bench.joint_compliance_markdown(bench.joint_compliance_case()))"
+```
+| joint stiffness | worst tool error | worst joint | its deflection | peak torque | the joint's own resonance |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 200 N m/rad | 18.81 mm | 2 | 1.577 deg | 5.5 N m | 5.1 Hz |
+| 500 N m/rad | 7.53 mm | 2 | 0.631 deg | 5.5 N m | 8.1 Hz |
+| 1000 N m/rad | 3.76 mm | 2 | 0.315 deg | 5.5 N m | 11.4 Hz |
+| 2000 N m/rad | 1.88 mm | 2 | 0.158 deg | 5.5 N m | 16.1 Hz |
+| 5000 N m/rad | 0.75 mm | 2 | 0.063 deg | 5.5 N m | 25.5 Hz |
+| 10000 N m/rad | 0.38 mm | 2 | 0.032 deg | 5.5 N m | 36.0 Hz |
+
+The error is exactly proportional to the compliance, which is what makes it a different kind
+of number from everything else in this README: at 10000 N m/rad it is 0.38 mm and at 200 it
+is 18.81 mm, and no amount of averaging takes it out because it is not noise. Compare the
+encoder's 0.22 mm and the calibration's 2 um: even at the stiffest joint in this sweep the
+spring is worth 0.38 mm, which is more than the encoder costs, and it is the one error a
+calibration cannot touch - a calibration is measured at the torque it is measured at.
+
+The resonance column is the part that is not an error at all. At 200 N m/rad the joint the
+arm works hardest rings at 5.1 Hz with the rest of the arm locked - the motor side is not in
+this inertia, so a real drive's reflected rotor through a large reduction would lower it -
+and a loop with the bandwidth the encoder section uses has to live with that. A spring below
+the bandwidth is a stability question; the millimetres above are the accuracy one.
+
+The resonance column is the half of this that is not an accuracy number at all. `sqrt(K / M)` with `M`
+the link-side inertia this model already has: at a few hundred newton-metres per radian the joint the
+arm works hardest rings inside the bandwidth the encoder section uses, and a spring below the loop's
+bandwidth is a stability question rather than a millimetre. The motor side is not in that inertia, so
+a real drive's rotor reflected through a large reduction would pull the frequency down further - which
+is the direction that makes it worse.
+
 ## Reproduce it
 
 ```bash
@@ -2120,7 +2171,7 @@ python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
 python3 -m armlab motor-shape --json > results/motor_shape.json   # the motor curve's shape
-python3 tests/test_armlab.py     # 159 tests, no pytest needed
+python3 tests/test_armlab.py     # 160 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

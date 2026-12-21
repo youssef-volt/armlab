@@ -686,6 +686,92 @@ def mass_sensitivity(scales=MASS_SCALES, move=SENSITIVITY_MOVE):
     return rows
 
 
+#: torsional stiffness of one joint, N m/rad. A harmonic drive of this size is somewhere in the
+#: hundreds to thousands and nothing here was measured, so the sweep covers two orders of magnitude.
+JOINT_STIFFNESS = (200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0)
+
+
+def joint_compliance_case(stiffnesses=JOINT_STIFFNESS, move=SENSITIVITY_MOVE, samples=41,
+                          payload_kg=0.0):
+    """What the joint's own torsional stiffness costs at the tool.
+
+    The Limits say the encoder model has no compliance between the joint and the sensor, and the
+    coupling section prices what a real harness does. This is the other half: a harmonic drive is a
+    spring, so the torque the dynamics already computes deflects the joint by ``tau / K``, and the
+    tool moves by that deflection through the arm's own Jacobian. It is the one error in this
+    repository that is proportional to the torque, which means it is largest exactly where the arm is
+    working hardest and no calibration can take it out - a calibration is measured at low torque.
+
+    The stiffness is an assumption, so it is swept rather than asserted. The joint's own natural
+    frequency is reported with it, because a resonance below the loop's bandwidth is a different
+    problem from an error: ``sqrt(K / M)`` with ``M`` the link-side inertia this model already has.
+    """
+    from . import timing
+    q0, q1 = move
+    mv = timing.move(q0, q1, samples=samples)
+    ts = np.asarray(mv["t"], dtype=float)
+    qs = np.asarray(mv["q"], dtype=float)
+    qd = np.gradient(qs, ts, axis=0)
+    qdd = np.gradient(qd, ts, axis=0)
+    taus = np.asarray([dynamics.inverse_dynamics(qs[i], qd[i], qdd[i], payload_kg=payload_kg)
+                       for i in range(len(ts))])
+    rows = []
+    for k in stiffnesses:
+        worst = 0.0
+        worst_joint = 0
+        worst_pose = qs[0]
+        worst_tau = taus[0]
+        for i in range(len(ts)):
+            dq = taus[i] / k
+            moved = rb.forward(qs[i] + dq)[:3, 3] - rb.forward(qs[i])[:3, 3]
+            err = float(np.linalg.norm(moved))
+            if err > worst:
+                worst = err
+                worst_joint = int(np.argmax(np.abs(taus[i])))
+                worst_pose = qs[i]
+                worst_tau = taus[i]
+        inertia = np.diag(dynamics.inertia_matrix(worst_pose))
+        w = float(np.sqrt(k / inertia[worst_joint]))
+        rows.append({"stiffness_nm_per_rad": k, "tool_error_mm": 1000.0 * worst,
+                     "joint": worst_joint + 1,
+                     "joint_deflection_deg": np.degrees(float(np.max(np.abs(worst_tau))) / k),
+                     "peak_torque_nm": float(np.max(np.abs(worst_tau))),
+                     "natural_hz": w / (2.0 * np.pi),
+                     "link_inertia_kgm2": float(inertia[worst_joint])})
+    return rows
+
+
+def joint_compliance_markdown(rows):
+    import textwrap
+    out = ["| joint stiffness | worst tool error | worst joint | its deflection | peak torque | the joint's own resonance |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f N m/rad | %.2f mm | %d | %.3f deg | %.1f N m | %.1f Hz |" % (
+            r["stiffness_nm_per_rad"], r["tool_error_mm"], r["joint"],
+            r["joint_deflection_deg"], r["peak_torque_nm"], r["natural_hz"]))
+    out.append("")
+    stiff, soft = rows[-1], rows[0]
+    out.append(textwrap.fill(
+        "The error is exactly proportional to the compliance, which is what makes it a different kind "
+        "of number from everything else in this README: at %.0f N m/rad it is %.2f mm and at %.0f it "
+        "is %.2f mm, and no amount of averaging takes it out because it is not noise. Compare the "
+        "encoder's 0.22 mm and the calibration's 2 um: even at the stiffest joint in this sweep the "
+        "spring is worth %.2f mm, which is more than the encoder costs, and it is the one error a "
+        "calibration cannot touch - a calibration is measured at the torque it is measured at." % (
+            stiff["stiffness_nm_per_rad"], stiff["tool_error_mm"], soft["stiffness_nm_per_rad"],
+            soft["tool_error_mm"], stiff["tool_error_mm"]),
+        width=92))
+    out.append("")
+    out.append(textwrap.fill(
+        "The resonance column is the part that is not an error at all. At %.0f N m/rad the joint the "
+        "arm works hardest rings at %.1f Hz with the rest of the arm locked - the motor side is not in "
+        "this inertia, so a real drive's reflected rotor through a large reduction would lower it - "
+        "and a loop with the bandwidth the encoder section uses has to live with that. A spring below "
+        "the bandwidth is a stability question; the millimetres above are the accuracy one." % (
+            soft["stiffness_nm_per_rad"], soft["natural_hz"]), width=92))
+    return "\n".join(out)
+
+
 def mass_pattern_case(scales=(0.5, 1.5), move=None, masses=None):
     """Which link's mass the answer actually depends on, one link at a time.
 
