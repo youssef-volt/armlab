@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-160%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-162%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1466,8 +1466,10 @@ table published before this section stands.
   differentiates what its encoder measures, so resolution lands in the damping term before it lands
   in the error - at 4096 counts the tool error is unchanged (34.54 mm against 34.50) and the loop
   asks for 66% more torque, and it takes 1024 counts to move the error, where the drive saturates
-  and the error is 13% worse. The encoder model is rounding to a count, with no interpolation and no
-  filtering - and the compliance between the joint and the sensor is priced in the section below
+  and the error is 13% worse. The encoder model is rounding to a count, with no interpolation in the
+  default tables; the filter a drive puts on the measured velocity is priced in its own section below,
+  and so is the interpolation that buys the same torque back another way. The compliance between the
+  joint and the sensor is priced in the section below
   (`bench.joint_compliance_case`): the torque the dynamics already computes deflects the joint by
   `tau / K`, and at 1000 N m/rad that is 3.76 mm of tool error on the standard move, more than the
   encoder's 0.22 mm and far more than the calibration's 2 um, and unlike either it is proportional to
@@ -2084,6 +2086,36 @@ the exact loop already sits at 100% of its torque limit, so every row of an enco
 the encoder.
 
 
+## Interpolation: the other fix, and it is a different one
+
+The filter is a fix to the differentiator. Interpolation is a fix to the thing being differentiated: a
+drive that interpolates resolves the joint to `counts * factor` positions, four from the same
+quadrature channels and sixteen or more by reading the analog signals. The rounding is still
+rounding, at a finer step, and nothing else changes.
+
+```bash
+python3 -c "from armlab import bench; print(bench.encoder_interpolation_markdown(bench.encoder_interpolation()))"
+```
+```
+<!-- encoder-interpolation:start -->
+| interpolation | counts | joint step | peak tool error | peak torque usage | torque against the exact loop |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1x | 4096 | 1.53e-03 rad | 34.54 mm | 0.78 | 1.66x |
+| 4x | 16384 | 3.83e-04 rad | 34.50 mm | 0.52 | 1.12x |
+| 16x | 65536 | 9.59e-05 rad | 34.50 mm | 0.48 | 1.03x |
+<!-- encoder-interpolation:end -->
+```
+
+The torque ask goes away: 1.66x against the exact loop at 4096 counts, 1.12x at four times the
+resolution and 1.03x at sixteen, and 16x interpolation is 65536 counts - the same number a
+16384-line encoder gives with quadrature, which is an ordinary part. What does not move is the error,
+34.54 mm to 34.50, because the peak error was never the resolution's to begin with.
+
+So the two fixes are not the same fix, and the difference is worth knowing before choosing one:
+interpolation buys the torque back and leaves the error alone, and the filter above buys the torque
+back and then takes 16% off the error as well, at the cost of a lag that a drive has to be stable
+with. Neither is in the default tables, which is why the section above says what it says about them.
+
 ## The derivative filter a drive actually uses, and what it is worth
 
 The section above says resolution is a torque budget before it is an accuracy budget, and that the
@@ -2200,7 +2232,7 @@ python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
 python3 -m armlab motor-shape --json > results/motor_shape.json   # the motor curve's shape
-python3 tests/test_armlab.py     # 160 tests, no pytest needed
+python3 tests/test_armlab.py     # 162 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

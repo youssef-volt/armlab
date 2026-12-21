@@ -979,6 +979,50 @@ def encoder_filter(counts=4096, taus=(0.0, 0.001, 0.002, 0.005, 0.010),
                       "peak_torque_usage": exact["peak_torque_usage"]}}
 
 
+def encoder_interpolation(counts=4096, factors=(1, 4, 16), move=SENSITIVITY_MOVE,
+                          bandwidth_hz=ENCODER_BANDWIDTH_HZ, payload_kg=0.0):
+    """What interpolating inside a count buys, against what the count itself costs.
+
+    The Limits said the encoder model had no interpolation. A drive that interpolates resolves the
+    joint to ``counts * factor`` positions instead of ``counts``: quadrature gives 4 from the same
+    two channels, and an interpolating drive reads the analog signals for 16 or more. This is that
+    factor and nothing else - the rounding is still rounding, at a finer step - so the table answers
+    one question and leaves the rest alone: does the loop's 66% torque ask at 4096 counts go away
+    when the resolution does, and at what factor.
+    """
+    from . import control
+    q0, q1 = move
+    ts = dynamics.time_scale_for_torque(q0, q1, payload_kg=payload_kg, samples=51)["scale"]
+    if ts is None:
+        raise ValueError("this move does not fit the torque limits at any pace this sweeps")
+    exact = control.track(q0, q1, bandwidth_hz=bandwidth_hz, law="pd_gravity",
+                          payload_kg=payload_kg, time_scale=ts)
+    rows = []
+    for f in factors:
+        r = control.track(q0, q1, bandwidth_hz=bandwidth_hz, law="pd_gravity", payload_kg=payload_kg,
+                          time_scale=ts, encoder_counts=int(counts) * int(f))
+        rows.append({"factor": f, "counts": int(counts) * int(f),
+                     "step_rad": 2.0 * math.pi / (int(counts) * int(f)),
+                     "peak_tool_error_mm": r["peak_tool_error_mm"],
+                     "rms_tool_error_mm": r["rms_tool_error_mm"],
+                     "peak_torque_usage": r["peak_torque_usage"],
+                     "torque_vs_exact": r["peak_torque_usage"] / exact["peak_torque_usage"],
+                     "error_vs_exact": r["peak_tool_error_mm"] / exact["peak_tool_error_mm"]})
+    return {"counts": counts, "bandwidth_hz": bandwidth_hz, "rows": rows,
+            "exact": {"peak_tool_error_mm": exact["peak_tool_error_mm"],
+                      "peak_torque_usage": exact["peak_torque_usage"]}}
+
+
+def encoder_interpolation_markdown(rep) -> str:
+    lines = ["| interpolation | counts | joint step | peak tool error | peak torque usage | torque against the exact loop |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        lines.append("| %dx | %d | %.2e rad | %.2f mm | %.2f | %.2fx |" % (
+            r["factor"], r["counts"], r["step_rad"], r["peak_tool_error_mm"],
+            r["peak_torque_usage"], r["torque_vs_exact"]))
+    return "\n".join(lines)
+
+
 def encoder_damping_control(zetas=(1.0, 0.8, 0.6, 0.4), counts=4096, move=SENSITIVITY_MOVE,
                             bandwidth_hz=ENCODER_BANDWIDTH_HZ, payload_kg=0.0):
     """The control for the filter's error gain: is it just less damping?

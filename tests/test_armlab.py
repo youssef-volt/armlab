@@ -1945,5 +1945,29 @@ def test_the_readme_quotes_the_filter_tables():
             assert " ".join(line.split()) in text, line
 
 
+def test_interpolation_buys_the_torque_back_and_leaves_the_error_alone():
+    from armlab import bench
+    rep = bench.encoder_interpolation()
+    rows = rep["rows"]
+    # the resolution goes up by the factor, and the torque ask comes down with it
+    assert [r["counts"] for r in rows] == [4096, 16384, 65536]
+    assert rows[0]["torque_vs_exact"] > 1.6
+    assert rows[1]["torque_vs_exact"] < 1.2
+    assert rows[2]["torque_vs_exact"] < 1.05
+    assert all(b["torque_vs_exact"] < a["torque_vs_exact"] for a, b in zip(rows, rows[1:]))
+    # and the error does not move: it was never the resolution's to begin with
+    assert max(abs(r["peak_tool_error_mm"] - rep["exact"]["peak_tool_error_mm"]) for r in rows) < 0.2
+
+
+def test_the_readme_quotes_the_interpolation_table():
+    from armlab import bench
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(here, "README.md")) as fh:
+        text = fh.read()
+    for line in bench.encoder_interpolation_markdown(bench.encoder_interpolation()).splitlines():
+        if line.startswith("|"):
+            assert " ".join(line.split()) in text, line
+
+
 if __name__ == "__main__":
     main()
