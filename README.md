@@ -29,6 +29,14 @@ Two things it does not do. It does not simulate dynamics, and it is not a model 
 commercial arm. It is the standard 6R geometry with link lengths in the range of a small industrial
 machine.
 
+## Run it
+
+```bash
+pip install numpy matplotlib
+python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1      # closed-form inverse kinematics against the forward kinematics it came from
+python3 tests/test_armlab.py
+```
+
 ## What it measures
 
 | measure | value |
