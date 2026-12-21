@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-162%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-168%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1475,8 +1475,11 @@ table published before this section stands.
   encoder's 0.22 mm and far more than the calibration's 2 um, and unlike either it is proportional to
   the torque, so it is largest where the arm works hardest and no calibration measured at low torque
   removes it. The same section reports the joint's own locked resonance, which at these stiffnesses
-  sits inside the loop's bandwidth. What is still not modelled is a flexible link (only the joint is a
-  spring), the motor side of the inertia, and a stiffness that varies with the load and the angle.
+  sits inside the loop's bandwidth. A stiffness that varies with the load is
+  priced in the section above (`softened_deflection_rad`): two slopes with a knee, worth 50% more
+  deflection at twice the knee torque and 225% at four times on the softest ratio. What is still not
+  modelled is a flexible link (only the joint is a spring), the motor side of the inertia, and a
+  stiffness that varies with the angle as well as the load.
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there. Its per-solve
   time is wall clock, so it is printed by `armlab bench` and not committed: only the ratio against the
@@ -2116,6 +2119,42 @@ interpolation buys the torque back and leaves the error alone, and the filter ab
 back and then takes 16% off the error as well, at the cost of a lag that a drive has to be stable
 with. Neither is in the default tables, which is why the section above says what it says about them.
 
+## A joint that softens, which is the shape a harmonic drive has
+
+The compliance section above gives the joint one stiffness. A real one does not: the flexspline's teeth
+engage over a short arc at low torque and the stiffness falls once the load takes up the backlash-free
+region, which is the shape a manufacturer's stiffness curve has. Two slopes are the smallest model of
+that - linear to a knee, then softer - and the deflection stays continuous at the knee.
+
+```bash
+python3 -c "from armlab import bench; print(bench.softening_markdown(bench.softening_compliance_rows()))"
+```
+```
+<!-- softening:start -->
+| stiffness past the knee | torque | linear joint | softened joint | extra deflection |
+| ---: | ---: | ---: | ---: | ---: |
+| 100% | 10 N m | 10.0000 mrad | 10.0000 mrad | +0.0% |
+| 100% | 20 N m | 20.0000 mrad | 20.0000 mrad | +0.0% |
+| 100% | 40 N m | 40.0000 mrad | 40.0000 mrad | +0.0% |
+| 100% | 80 N m | 80.0000 mrad | 80.0000 mrad | +0.0% |
+| 50% | 10 N m | 10.0000 mrad | 10.0000 mrad | +0.0% |
+| 50% | 20 N m | 20.0000 mrad | 20.0000 mrad | +0.0% |
+| 50% | 40 N m | 40.0000 mrad | 60.0000 mrad | +50.0% |
+| 50% | 80 N m | 80.0000 mrad | 140.0000 mrad | +75.0% |
+| 25% | 10 N m | 10.0000 mrad | 10.0000 mrad | +0.0% |
+| 25% | 20 N m | 20.0000 mrad | 20.0000 mrad | +0.0% |
+| 25% | 40 N m | 40.0000 mrad | 100.0000 mrad | +150.0% |
+| 25% | 80 N m | 80.0000 mrad | 260.0000 mrad | +225.0% |
+<!-- softening:end -->
+```
+
+At 100% past the knee the row is the linear joint the rest of the file assumes, which is the control.
+At 50% the deflection is 50% more at twice the knee torque and 75% more at four times it; at 25% it is
+150% and 225%. So the one-stiffness model is not wrong by a constant: it is right up to the knee and
+then increasingly optimistic, and the error is largest at the peak of the move, which is exactly where
+the compliance section already says the error lives. The knee and the ratio are assumed, like the
+stiffness itself - a real curve is a manufacturer's measurement, and this is the shape it has.
+
 ## The derivative filter a drive actually uses, and what it is worth
 
 The section above says resolution is a torque budget before it is an accuracy budget, and that the
@@ -2232,7 +2271,7 @@ python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
 python3 -m armlab motor-shape --json > results/motor_shape.json   # the motor curve's shape
-python3 tests/test_armlab.py     # 162 tests, no pytest needed
+python3 tests/test_armlab.py     # 168 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

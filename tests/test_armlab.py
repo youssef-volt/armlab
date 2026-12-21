@@ -1969,5 +1969,61 @@ def test_the_readme_quotes_the_interpolation_table():
             assert " ".join(line.split()) in text, line
 
 
+def test_a_stiffness_past_the_knee_of_one_is_the_linear_joint():
+    # the control: with the whole stiffness left past the knee the model is the one the file already has
+    for t in (1.0, 20.0, 40.0, 500.0):
+        assert abs(bench.softened_deflection_rad(t, 1000.0, 20.0, 1.0) - t / 1000.0) < 1e-15
+
+
+def test_the_deflection_is_continuous_at_the_knee():
+    knee = 20.0
+    below = bench.softened_deflection_rad(knee - 1e-9, 1000.0, knee, 0.5)
+    at = bench.softened_deflection_rad(knee, 1000.0, knee, 0.5)
+    assert abs(at - knee / 1000.0) < 1e-15
+    assert abs(at - below) < 1e-9
+
+
+def test_past_the_knee_the_deflection_follows_the_soft_slope():
+    k, knee, ratio = 1000.0, 20.0, 0.25
+    want = (knee + (60.0 - knee) / ratio) / k
+    assert abs(bench.softened_deflection_rad(60.0, k, knee, ratio) - want) < 1e-15
+    # and the slope past the knee is 1/(k*ratio), four times the linear one
+    d = bench.softened_deflection_rad(60.0, k, knee, ratio) - bench.softened_deflection_rad(59.0, k, knee, ratio)
+    assert abs(d - 1.0 / (k * ratio)) < 1e-12
+
+
+def test_a_softer_joint_deflects_more_at_every_torque_past_the_knee():
+    rows = bench.softening_compliance_rows()
+    for r in rows:
+        if r["ratio"] >= 1.0:
+            assert abs(r["soft_rad"] - r["linear_rad"]) < 1e-15, r
+        elif r["torque_nm"] <= 20.0:
+            assert abs(r["soft_rad"] - r["linear_rad"]) < 1e-15, r
+        else:
+            assert r["soft_rad"] > r["linear_rad"], r
+            assert r["extra_pct"] > 0.0, r
+
+
+def test_the_softening_refuses_a_ratio_or_knee_it_cannot_use():
+    for bad in ((0.0, 20.0, 0.5), (1000.0, 0.0, 0.5), (1000.0, 20.0, 0.0), (1000.0, 20.0, 1.5)):
+        try:
+            bench.softened_deflection_rad(10.0, bad[0], bad[1], bad[2])
+        except ValueError:
+            continue
+        raise AssertionError("accepted %r" % (bad,))
+
+
+def test_the_readme_quotes_the_softening_table():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    block = text[text.index("| stiffness past the knee |"):]
+    block = block[:block.index("<!-- softening:end -->")]
+    for r in bench.softening_compliance_rows():
+        want = ["%.0f%%" % (100.0 * r["ratio"]), "%.0f N m" % r["torque_nm"],
+                "%.4f mrad" % (1000.0 * r["linear_rad"]), "%.4f mrad" % (1000.0 * r["soft_rad"]),
+                "%+.1f%%" % r["extra_pct"]]
+        assert " | ".join(want) in block, want
+
+
 if __name__ == "__main__":
     main()

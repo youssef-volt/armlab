@@ -691,6 +691,57 @@ def mass_sensitivity(scales=MASS_SCALES, move=SENSITIVITY_MOVE):
 JOINT_STIFFNESS = (200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0)
 
 
+def softened_deflection_rad(torque_nm, stiffness_nm_per_rad, knee_nm, ratio):
+    """Joint deflection when the stiffness softens past a knee, rad.
+
+    The Limits say the joint is a spring of one stiffness. A harmonic drive's is not: the flexspline's
+    teeth engage over a short arc at low torque and the stiffness falls once the load takes up the
+    backlash-free region, which is the shape a manufacturer's stiffness curve has. Two slopes are the
+    smallest model of it - linear to ``knee_nm``, then ``ratio`` times softer - and the deflection stays
+    continuous at the knee, which is what makes it a model of the joint rather than of the test.
+    """
+    if stiffness_nm_per_rad <= 0.0:
+        raise ValueError("a stiffness is positive")
+    if knee_nm <= 0.0 or not 0.0 < ratio <= 1.0:
+        raise ValueError("a knee is positive and a ratio is in (0, 1]")
+    t = abs(torque_nm)
+    if t <= knee_nm:
+        return t / stiffness_nm_per_rad
+    return (knee_nm + (t - knee_nm) / ratio) / stiffness_nm_per_rad
+
+
+def softening_compliance_rows(stiffness_nm_per_rad=1000.0, knee_nm=20.0, ratios=(1.0, 0.5, 0.25),
+                              torques=(10.0, 20.0, 40.0, 80.0)):
+    """The linear joint against a joint that softens past a knee, at four torques.
+
+    ``ratio`` is how much of the stiffness is left past the knee; 1.0 is the linear joint the tables
+    above assume, and it is the control. What the table reports is the deflection, and beside it the
+    deflection the linear model would have claimed at the same torque - so the error a one-stiffness
+    model carries is the difference, in radians and as a share of the linear answer.
+    """
+    rows = []
+    for r in ratios:
+        for t in torques:
+            linear = t / stiffness_nm_per_rad
+            soft = softened_deflection_rad(t, stiffness_nm_per_rad, knee_nm, r)
+            rows.append({"ratio": r, "torque_nm": t, "linear_rad": linear, "soft_rad": soft,
+                         "extra_rad": soft - linear,
+                         "extra_pct": 100.0 * (soft / linear - 1.0) if linear > 0 else 0.0})
+    return rows
+
+
+def softening_markdown(rows) -> str:
+    out = ["<!-- softening:start -->",
+           "| stiffness past the knee | torque | linear joint | softened joint | extra deflection |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f%% | %.0f N m | %.4f mrad | %.4f mrad | %+.1f%% |" % (
+            100.0 * r["ratio"], r["torque_nm"], 1000.0 * r["linear_rad"],
+            1000.0 * r["soft_rad"], r["extra_pct"]))
+    out.append("<!-- softening:end -->")
+    return "\n".join(out)
+
+
 def joint_compliance_case(stiffnesses=JOINT_STIFFNESS, move=SENSITIVITY_MOVE, samples=41,
                           payload_kg=0.0):
     """What the joint's own torsional stiffness costs at the tool.
