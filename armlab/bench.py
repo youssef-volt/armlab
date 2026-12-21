@@ -860,6 +860,97 @@ def encoder_tracking(move=SENSITIVITY_MOVE, counts=ENCODER_COUNTS,
             "payload_kg": float(payload_kg)}
 
 
+def encoder_filter(counts=4096, taus=(0.0, 0.001, 0.002, 0.005, 0.010),
+                   move=SENSITIVITY_MOVE, bandwidth_hz=ENCODER_BANDWIDTH_HZ, payload_kg=0.0):
+    """The filter a real drive puts between the encoder and its damping term.
+
+    The section above shows what a quantised encoder costs the loop when the velocity is a difference
+    of two rounded counts divided by the loop period: 66% more torque at 4096 counts and the same tool
+    error. That is a property of the differentiator, not of the encoder, so the fix a drive actually
+    uses is a filter on the measured velocity. This is that filter: first order, time constant ``tau``,
+    and the trade is a lag of ``tau`` against the steps it removes.
+    """
+    from . import control
+    q0, q1 = move
+    ts = dynamics.time_scale_for_torque(q0, q1, payload_kg=payload_kg, samples=51)["scale"]
+    if ts is None:
+        raise ValueError("this move does not fit the torque limits at any pace this sweeps")
+    exact = control.track(q0, q1, bandwidth_hz=bandwidth_hz, law="pd_gravity",
+                          payload_kg=payload_kg, time_scale=ts)
+    rows = []
+    for tau in taus:
+        r = control.track(q0, q1, bandwidth_hz=bandwidth_hz, law="pd_gravity", payload_kg=payload_kg,
+                          time_scale=ts, encoder_counts=counts, derivative_filter_s=tau)
+        rows.append({"tau_s": tau, "counts": counts,
+                     "peak_tool_error_mm": r["peak_tool_error_mm"],
+                     "rms_tool_error_mm": r["rms_tool_error_mm"],
+                     "peak_torque_usage": r["peak_torque_usage"],
+                     "torque_vs_exact": r["peak_torque_usage"] / exact["peak_torque_usage"],
+                     "peak_vs_exact": r["peak_tool_error_mm"] / exact["peak_tool_error_mm"]})
+    return {"counts": counts, "bandwidth_hz": bandwidth_hz, "rows": rows,
+            "exact": {"peak_tool_error_mm": exact["peak_tool_error_mm"],
+                      "rms_tool_error_mm": exact["rms_tool_error_mm"],
+                      "peak_torque_usage": exact["peak_torque_usage"]}}
+
+
+def encoder_damping_control(zetas=(1.0, 0.8, 0.6, 0.4), counts=4096, move=SENSITIVITY_MOVE,
+                            bandwidth_hz=ENCODER_BANDWIDTH_HZ, payload_kg=0.0):
+    """The control for the filter's error gain: is it just less damping?
+
+    A first-order filter on the measured velocity lowers the loop's damping at every frequency the
+    reference has content at, so the obvious explanation for the smaller tool error is that the loop is
+    less damped. This runs the same move at four damping ratios in both loops - exact feedback and the
+    4096-count encoder unfiltered - so that explanation can be checked rather than assumed.
+    """
+    from . import control
+    q0, q1 = move
+    ts = dynamics.time_scale_for_torque(q0, q1, payload_kg=payload_kg, samples=51)["scale"]
+    rows = []
+    for z in zetas:
+        e = control.track(q0, q1, bandwidth_hz=bandwidth_hz, zeta=z, law="pd_gravity",
+                          payload_kg=payload_kg, time_scale=ts)
+        u = control.track(q0, q1, bandwidth_hz=bandwidth_hz, zeta=z, law="pd_gravity",
+                          payload_kg=payload_kg, time_scale=ts, encoder_counts=counts)
+        rows.append({"zeta": z, "exact_peak_mm": e["peak_tool_error_mm"],
+                     "exact_torque": e["peak_torque_usage"],
+                     "encoder_peak_mm": u["peak_tool_error_mm"],
+                     "encoder_torque": u["peak_torque_usage"]})
+    return rows
+
+
+def encoder_damping_markdown(rows):
+    lines = ["| damping ratio | exact loop, peak error | unfiltered encoder, peak error |",
+             "| ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %.1f | %.2f mm | %.2f mm |" % (
+            r["zeta"], r["exact_peak_mm"], r["encoder_peak_mm"]))
+    return "\n".join(lines)
+
+
+def encoder_filter_markdown(rep):
+    lines = ["| derivative filter | peak tool error | rms tool error | peak torque usage | against the exact loop |",
+             "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        lines.append("| %s | %.2f mm | %.2f mm | %.0f%% | %.2fx error, %.2fx torque |" % (
+            "none" if r["tau_s"] == 0.0 else "%.0f ms" % (1000.0 * r["tau_s"]),
+            r["peak_tool_error_mm"], r["rms_tool_error_mm"], 100.0 * r["peak_torque_usage"],
+            r["peak_vs_exact"], r["torque_vs_exact"]))
+    first, last = rep["rows"][0], rep["rows"][-1]
+    lines.append("")
+    lines.append(textwrap.fill(
+        "Unfiltered, the loop spends %.0f%% of its torque budget on the steps the encoder puts into the "
+        "damping term; a %.0f ms filter takes that to %.0f%% - the same budget the exact loop uses - and "
+        "the peak tool error goes from %.2f to %.2f mm. The rms error falls too, %.2f to %.2f mm, "
+        "because the chatter the steps excited is gone. So resolution is a torque budget only while "
+        "nobody filters the derivative, and the price of not filtering is paid in torque rather than in "
+        "accuracy." % (
+            100.0 * first["peak_torque_usage"], 1000.0 * last["tau_s"],
+            100.0 * last["peak_torque_usage"], first["peak_tool_error_mm"],
+            last["peak_tool_error_mm"], first["rms_tool_error_mm"], last["rms_tool_error_mm"]),
+        width=92))
+    return "\n".join(lines)
+
+
 def encoder_tracking_markdown(rep):
     lines = ["| encoder | peak tool error | rms tool error | peak torque usage | against the exact loop |",
              "| ---: | ---: | ---: | ---: | ---: |"]

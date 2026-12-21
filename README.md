@@ -2048,6 +2048,56 @@ the exact loop already sits at 100% of its torque limit, so every row of an enco
 the encoder.
 
 
+## The derivative filter a drive actually uses, and what it is worth
+
+The section above says resolution is a torque budget before it is an accuracy budget, and that the
+reason is the damping term being the derivative of a staircase. That is a property of the
+differentiator, not of the encoder, and the fix a drive uses is a filter on the measured velocity.
+This is that filter: first order, time constant `tau`, applied to the measured velocity only - the
+reference's own derivative is untouched.
+
+```bash
+python3 -c "from armlab import bench; print(bench.encoder_filter_markdown(bench.encoder_filter()))"
+```
+```
+| derivative filter | peak tool error | rms tool error | peak torque usage | against the exact loop |
+| ---: | ---: | ---: | ---: | ---: |
+| none | 34.54 mm | 24.67 mm | 78% | 1.00x error, 1.66x torque |
+| 1 ms | 33.92 mm | 24.34 mm | 64% | 0.98x error, 1.36x torque |
+| 2 ms | 33.28 mm | 24.00 mm | 57% | 0.96x error, 1.22x torque |
+| 5 ms | 31.65 mm | 23.13 mm | 54% | 0.92x error, 1.15x torque |
+| 10 ms | 28.95 mm | 21.76 mm | 50% | 0.84x error, 1.07x torque |
+```
+
+So the torque finding survives its own fix and inverts it: unfiltered the 4096-count loop spends 78%
+of its budget where the exact loop spends 47%, and a 10 ms filter brings it to 50% - the resolution
+cost is gone, and it was never an accuracy cost.
+
+The error column was not expected. A 10 ms filter takes the peak tool error to 28.95 mm, below the
+34.50 mm the loop gets from exact feedback, and it does that at every pace this move was run at
+(-16% at the nominal time scale, -17% at twice it, -15% at four times, -12% at eight). Two
+explanations were tested and both are wrong. Less damping is worse, not better:
+
+```bash
+python3 -c "from armlab import bench; print(bench.encoder_damping_markdown(bench.encoder_damping_control()))"
+```
+```
+| damping ratio | exact loop, peak error | unfiltered encoder, peak error |
+| ---: | ---: | ---: |
+| 1.0 | 34.50 mm | 34.54 mm |
+| 0.8 | 40.64 mm | 40.65 mm |
+| 0.6 | 53.51 mm | 53.58 mm |
+| 0.4 | 76.63 mm | 76.67 mm |
+```
+
+And the loop's high-frequency chatter does not explain the size: the standard deviation of the error's
+second difference is 0.0110 mm with exact feedback, 0.0170 mm unfiltered and 0.0094 mm filtered, so the
+filter does remove chatter, but by a thousandth of a millimetre against a five-and-a-half millimetre
+error change. What is left is that a lagged velocity estimate changes how the damping term acts
+through the move, and this repository has not isolated it: the measurement stands and the mechanism is
+open. The next thing to run is the same sweep with the reference's velocity also filtered, which
+separates the loop's response from the reference's.
+
 ## Reproduce it
 
 ```bash

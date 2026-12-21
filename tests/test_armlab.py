@@ -1864,5 +1864,54 @@ def test_the_readme_quotes_the_motor_shape_table():
         assert " ".join(line.split()) in text, line
 
 
+def test_the_derivative_filter_is_off_by_default():
+    from armlab import bench
+    q0, q1 = bench.SENSITIVITY_MOVE
+    ts = dynamics.time_scale_for_torque(q0, q1, payload_kg=0.0, samples=51)["scale"]
+    a = control.track(q0, q1, bandwidth_hz=bench.ENCODER_BANDWIDTH_HZ, law="pd_gravity",
+                      time_scale=ts, encoder_counts=4096)
+    b = control.track(q0, q1, bandwidth_hz=bench.ENCODER_BANDWIDTH_HZ, law="pd_gravity",
+                      time_scale=ts, encoder_counts=4096, derivative_filter_s=0.0)
+    assert a["peak_tool_error_mm"] == b["peak_tool_error_mm"]
+    assert a["peak_torque_usage"] == b["peak_torque_usage"]
+
+
+def test_the_derivative_filter_buys_back_the_torque_the_staircase_costs():
+    from armlab import bench
+    rep = bench.encoder_filter()
+    torques = [r["peak_torque_usage"] for r in rep["rows"]]
+    assert torques == sorted(torques, reverse=True), torques
+    assert rep["rows"][0]["peak_torque_usage"] > 1.5 * rep["exact"]["peak_torque_usage"]
+    assert rep["rows"][-1]["peak_torque_usage"] < 1.15 * rep["exact"]["peak_torque_usage"]
+
+
+def test_the_error_falls_with_the_filter_too_which_is_not_what_was_expected():
+    from armlab import bench
+    rep = bench.encoder_filter()
+    errs = [r["peak_tool_error_mm"] for r in rep["rows"]]
+    assert errs == sorted(errs, reverse=True), errs
+    assert rep["rows"][-1]["peak_tool_error_mm"] < rep["exact"]["peak_tool_error_mm"]
+
+
+def test_less_damping_is_worse_so_the_error_gain_is_not_a_damping_change():
+    from armlab import bench
+    rows = bench.encoder_damping_control()
+    assert all(a["exact_peak_mm"] < b["exact_peak_mm"] for a, b in zip(rows, rows[1:])), rows
+    assert all(a["encoder_peak_mm"] < b["encoder_peak_mm"] for a, b in zip(rows, rows[1:])), rows
+
+
+def test_the_readme_quotes_the_filter_tables():
+    from armlab import bench
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(here, "README.md")) as fh:
+        text = fh.read()
+    for line in bench.encoder_filter_markdown(bench.encoder_filter()).splitlines():
+        if line.startswith("|"):
+            assert " ".join(line.split()) in text, line
+    for line in bench.encoder_damping_markdown(bench.encoder_damping_control()).splitlines():
+        if line.startswith("|"):
+            assert " ".join(line.split()) in text, line
+
+
 if __name__ == "__main__":
     main()

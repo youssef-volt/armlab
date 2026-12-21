@@ -31,13 +31,19 @@ def _gains(q_ref, bandwidth_hz, zeta, payload_kg):
 
 
 def track(q0, q1, bandwidth_hz=20.0, zeta=1.0, payload_kg=0.0, law="pd_gravity",
-          samples=401, limits=None, hz=LOOP_HZ, time_scale=1.0, encoder_counts=None):
+          samples=401, limits=None, hz=LOOP_HZ, time_scale=1.0, encoder_counts=None,
+          derivative_filter_s=0.0):
     """Follow the timed move with a closed loop and report the error at the tool.
 
     ``law`` is ``"pd_gravity"`` (PD plus the gravity term) or ``"computed_torque"`` (the full inverse
     dynamics along the reference). The reference is the trapezoidal plan from `timing.move`, sampled
     at the loop rate, and its derivatives are taken from the same analytic profile rather than by
     differentiating the samples, so the comparison is about the loop and not about numerics.
+
+    ``derivative_filter_s`` puts a first-order filter on the measured velocity, which is what a real
+    drive has between the encoder and the damping term. The encoder's velocity is a difference of two
+    rounded counts divided by the loop period, so it is a staircase of large steps; the filter trades
+    that step for a lag of ``tau``. Off at zero, and then the loop is the one every other table uses.
     """
     if law not in ("pd_gravity", "computed_torque"):
         raise ValueError("law must be 'pd_gravity' or 'computed_torque', got %r" % (law,))
@@ -69,6 +75,8 @@ def track(q0, q1, bandwidth_hz=20.0, zeta=1.0, payload_kg=0.0, law="pd_gravity",
     rad_per_count = (2.0 * math.pi / float(encoder_counts)) if encoder_counts else None
     q_meas = q.copy()
     qd_meas = np.zeros(6)
+    qd_filt = np.zeros(6)
+    alpha = (dt / (derivative_filter_s + dt)) if derivative_filter_s > 0.0 else 1.0
     peak_use = 0.0
     errs = []
     for k in range(n + 1):
@@ -87,7 +95,7 @@ def track(q0, q1, bandwidth_hz=20.0, zeta=1.0, payload_kg=0.0, law="pd_gravity",
         else:
             # a drive with an encoder has no true velocity: it differentiates what it measures
             e = q_ref - q_meas
-            ed = qd_ref - qd_meas
+            ed = qd_ref - qd_filt
         G = dynamics.potential_gradient(q, payload_kg=payload_kg)
         M = dynamics.inertia_matrix(q, payload_kg=payload_kg)
         C = dynamics.coriolis(q, qd, payload_kg=payload_kg)
@@ -106,6 +114,7 @@ def track(q0, q1, bandwidth_hz=20.0, zeta=1.0, payload_kg=0.0, law="pd_gravity",
             q_prev = q_meas
             q_meas = np.round(q / rad_per_count) * rad_per_count
             qd_meas = (q_meas - q_prev) / dt
+            qd_filt = qd_filt + alpha * (qd_meas - qd_filt)
     errs = np.asarray(errs)
     return {"law": law, "bandwidth_hz": bandwidth_hz, "zeta": zeta, "payload_kg": payload_kg,
             "encoder_counts": encoder_counts,
@@ -113,7 +122,8 @@ def track(q0, q1, bandwidth_hz=20.0, zeta=1.0, payload_kg=0.0, law="pd_gravity",
             "peak_tool_error_mm": 1000.0 * float(np.max(errs)),
             "rms_tool_error_mm": 1000.0 * float(np.sqrt(np.mean(errs ** 2))),
             "final_tool_error_mm": 1000.0 * float(errs[-1]),
-            "peak_torque_usage": peak_use}
+            "peak_torque_usage": peak_use,
+            "errs_mm": [1000.0 * float(e) for e in errs]}
 
 
 def gain_sweep(q0, q1, bandwidths=(10.0, 40.0), payload_kg=0.0, time_scale=None, **kw):
