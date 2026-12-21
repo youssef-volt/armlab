@@ -37,6 +37,27 @@ python3 -m armlab timing 0 0.3 -0.4 0 0.5 0   1.2 -0.5 0.9 0.6 -0.3 1.1      # c
 python3 tests/test_armlab.py
 ```
 
+## What is worth reading, and where
+
+This file is long because each claim is checked rather than asserted. Four results carry most of it,
+in the order they build on each other:
+
+- **[Where it cannot go](#where-it-cannot-go)** - a 1.5 m by 1.35 m vertical slice of the workspace,
+  coloured by whether a target is clear of the world and holdable at 2 kg, clear but too heavy, or
+  blocked by the floor or the arm itself.
+- **[How long a move takes](#how-long-a-move-takes)** - a rest-to-rest move as a trapezoidal profile
+  with a speed and an acceleration limit on every joint. A joint vector that satisfies the position
+  limits is a pose, not a move.
+- **[Can it hit itself](#can-it-hit-itself)** - every link as a capsule, swept over poses, and the
+  poses a reach check alone would have passed.
+- **[What it can hold](#what-it-can-hold)** - the gravity torque on each joint against its limit,
+  which is what turns "reachable" into "reachable and holdable". At the all-joints-zero pose, joint 2
+  carries 38% of its limit.
+
+The [demo](demo/index.html) runs in the browser from the repo, the [method](#method) section says how
+the closed form is checked against the arm itself, and the [Limits](#limits) say what this model does
+not do.
+
 ## What it measures
 
 | measure | value |
