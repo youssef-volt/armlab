@@ -637,8 +637,8 @@ def to_markdown(b):
         "| numeric IK success with %d restarts | %.1f%% |" % (
             b["numeric_multistart"]["restarts"], 100 * b["numeric_multistart"]["rate"]),
         "| numeric iterations, median | %s |" % nu["iterations_median"],
-        "| numeric per solve, against the closed form | about %dx |" % (
-            int(round(t["numeric_ms"] / t["closed_form_ms"] / 5.0) * 5)),
+        "| numeric per solve, against the closed form | %s |" % speedup_band(
+            t["numeric_ms"] / t["closed_form_ms"]),
         "| encoder counts per rev, tool error median | %s |" % (
             ", ".join("%d: %.3f mm" % (e["counts"], e["median_mm"]) for e in b["encoder"])
             if b.get("encoder") else "not run"),
@@ -740,6 +740,21 @@ def softening_markdown(rows) -> str:
             1000.0 * r["soft_rad"], r["extra_pct"]))
     out.append("<!-- softening:end -->")
     return "\n".join(out)
+
+
+def speedup_band(ratio):
+    """The closed form against the numeric solve, as a band the current code can always produce.
+
+    A wall-clock ratio moves with the machine and with what else is running, so committing it to a
+    number - even to the nearest 5 - is a claim the generator cannot keep: this repository's own
+    artifact check caught it flipping between 35x and 30x. The band is the part that is stable, and
+    the exact milliseconds stay in the run's own output for whoever wants them.
+    """
+    if ratio >= 100.0:
+        return "over 100x"
+    if ratio >= 10.0:
+        return "over 10x"
+    return "under 10x"
 
 
 def joint_compliance_case(stiffnesses=JOINT_STIFFNESS, move=SENSITIVITY_MOVE, samples=41,
@@ -928,9 +943,10 @@ def _strip_wall_clock(rep):
             if k in ("ms_per_solve", "closed_form_ms", "numeric_ms"):
                 continue
             if k == "speedup":
-                # the ratio is stable to a few percent, not to a tenth: quantise it so a re-run
-                # lands on the same committed number, which is what "about 35x" means
-                out["speedup_about"] = int(round(float(v) / 5.0) * 5)
+                # a wall-clock ratio cannot be committed as a number: it moved from 35x to 30x between
+                # two runs of the same code on the same machine, so a committed "about 35x" was a claim
+                # the generator itself could not reproduce. A band is what the code does produce.
+                out["speedup_band"] = speedup_band(float(v))
                 continue
             out[k] = _strip_wall_clock(v)
         return out
