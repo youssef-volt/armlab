@@ -871,10 +871,10 @@ def joint_compliance_markdown(rows):
     out.append("")
     out.append(textwrap.fill(
         "The resonance column is the part that is not an error at all. At %.0f N m/rad the joint the "
-        "arm works hardest rings at %.1f Hz with the rest of the arm locked - the motor side is not in "
-        "this inertia, so a real drive's reflected rotor through a large reduction would lower it - "
-        "and a loop with the bandwidth the encoder section uses has to live with that. A spring below "
-        "the bandwidth is a stability question; the millimetres above are the accuracy one." % (
+        "arm works hardest rings at %.1f Hz with the rest of the arm locked. The rotor sits on the far "
+        "side of that spring, so it cannot move this frequency at all - what it adds is a second mode "
+        "above it, priced in the section below (`two_inertia_rows`). A spring below the loop's "
+        "bandwidth is a stability question; the millimetres above are the accuracy one." % (
             soft["stiffness_nm_per_rad"], soft["natural_hz"]), width=92))
     return "\n".join(out)
 
@@ -1198,3 +1198,97 @@ def encoder_tracking_markdown(rep):
             label, r["peak_tool_error_mm"], r["rms_tool_error_mm"],
             100.0 * r["peak_torque_usage"], r["peak_vs_exact"], r["torque_vs_exact"]))
     return "\n".join(lines)
+
+
+#: a small servo rotor, reflected through the reduction: the number the compliance section leaves out
+ROTOR_INERTIAS_KGM2 = (1e-5, 5e-5, 1e-4, 5e-4)
+GEAR_RATIOS = (1.0, 10.0, 25.0, 50.0, 100.0)
+
+
+def two_inertia_rows(stiffness_nm_per_rad: float = 1000.0, move=None,
+                     rotor_inertias=ROTOR_INERTIAS_KGM2, ratios=GEAR_RATIOS,
+                     payload_kg: float = 0.0, samples: int = 41):
+    """The rotor on the far side of the joint's spring, which is the mode the section above leaves out.
+
+    The compliance section computes the joint's own resonance as ``sqrt(K / Jl)`` with ``Jl`` the link
+    inertia the dynamics already has, and says in its own prose that a reflected rotor would move it.
+    It does not: the rotor is on the other side of the spring, so it cannot enter the joint's own
+    antiresonance at all. What it adds is a second mode, ``sqrt(K (1/Jm + 1/Jl))`` with
+    ``Jm = N^2 J_rotor``, and the pair is the whole of a two-inertia drive: the antiresonance the
+    motor feels is the joint's, the resonance is above it by ``sqrt(1 + Jl/Jm)``, and a loop whose
+    bandwidth lands between them is looking at the notch.
+
+    The third frequency is the one a rigid-coupling model would give, ``sqrt(K / (Jl + Jm))``, and it
+    is below both - which is why adding the rotor as extra inertia on the same node is not the same
+    model as putting it behind the spring.
+    """
+    from . import timing
+    if move is None:
+        move = SENSITIVITY_MOVE
+    q0, q1 = move
+    mv = timing.move(q0, q1, samples=samples)
+    ts = np.asarray(mv["t"], dtype=float)
+    qs = np.asarray(mv["q"], dtype=float)
+    qd = np.gradient(qs, ts, axis=0)
+    qdd = np.gradient(qd, ts, axis=0)
+    taus = np.asarray([dynamics.inverse_dynamics(qs[i], qd[i], qdd[i], payload_kg=payload_kg)
+                       for i in range(len(ts))])
+    worst = int(np.argmax(np.max(np.abs(taus), axis=0)))
+    inertia = np.diag(dynamics.inertia_matrix(qs[int(np.argmax(np.abs(taus[:, worst])))],
+                                              payload_kg=payload_kg))
+    jl = float(inertia[worst])
+    rows = []
+    for n in ratios:
+        for jr in rotor_inertias:
+            jm = n * n * jr
+            w_a = math.sqrt(stiffness_nm_per_rad / jl)
+            w_r = math.sqrt(stiffness_nm_per_rad * (1.0 / jm + 1.0 / jl))
+            w_rigid = math.sqrt(stiffness_nm_per_rad / (jl + jm))
+            rows.append({"ratio": n, "rotor_kgm2": jr, "motor_kgm2": jm, "link_kgm2": jl,
+                         "joint": worst + 1,
+                         "antiresonance_hz": w_a / (2.0 * math.pi),
+                         "resonance_hz": w_r / (2.0 * math.pi),
+                         "rigid_hz": w_rigid / (2.0 * math.pi),
+                         "split": math.sqrt(1.0 + jl / jm),
+                         "motor_over_link": jm / jl})
+    return rows
+
+
+def two_inertia_markdown(rows):
+    import textwrap
+    out = ["| reduction | rotor | reflected to the joint | link | antiresonance | resonance | split | a rigid coupling would say |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f:1 | %.0f g cm2 | %.3f kg m2 | %.4f kg m2 | %.1f Hz | %.1f Hz | %.2f | %.1f Hz |" % (
+            r["ratio"], 1e7 * r["rotor_kgm2"], r["motor_kgm2"], r["link_kgm2"],
+            r["antiresonance_hz"], r["resonance_hz"], r["split"], r["rigid_hz"]))
+    out.append("")
+    def pick(ratio, rotor):
+        return next(r for r in rows
+                    if abs(r["ratio"] - ratio) < 1e-9 and abs(r["rotor_kgm2"] - rotor) < 1e-15)
+    direct = pick(1.0, 1e-4)
+    geared = pick(50.0, 1e-4)
+    out.append(textwrap.fill(
+        "The antiresonance is %.1f Hz in every row, because it is the joint's spring against the link "
+        "and the rotor sits on the far side of that spring, where it cannot change it. What the "
+        "reduction buys is the split above it. A %.0f g cm2 rotor direct-driven is %.4f of the link's "
+        "inertia, so the second mode is at %.0f Hz and the drive is a motor on a soft joint; the same "
+        "rotor at %.0f:1 reflects %.3f kg m2, %.2f times the link, and the two modes collapse to "
+        "%.1f and %.1f Hz. So a gearbox does not lower the joint's resonance - it fills in the notch "
+        "above it, and past about 25:1 the pair is a single rigid body on the joint's spring." % (
+            rows[0]["antiresonance_hz"], 1e7 * direct["rotor_kgm2"], direct["motor_over_link"],
+            direct["resonance_hz"], geared["ratio"], geared["motor_kgm2"],
+            geared["motor_over_link"], geared["antiresonance_hz"], geared["resonance_hz"]),
+        width=92))
+    out.append("")
+    out.append(textwrap.fill(
+        "The last column is the model this replaces. Adding the reflected rotor to the link's own node "
+        "- the obvious way to include it - gives %.1f Hz at %.0f:1, %.0f%% below the antiresonance "
+        "and nowhere near the resonance, because a mass on the same node can only slow the joint down "
+        "while a mass behind the spring adds a mode above it. Neither frequency is in the loop this "
+        "repository simulates: its bandwidth is 2 Hz, well under the %.1f Hz antiresonance, so the "
+        "notch is a design constraint here only for an arm asked to run faster than its joint." % (
+            geared["rigid_hz"], geared["ratio"],
+            100.0 * (1.0 - geared["rigid_hz"] / geared["antiresonance_hz"]),
+            rows[0]["antiresonance_hz"]), width=92))
+    return "\n".join(out)

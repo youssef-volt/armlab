@@ -334,6 +334,35 @@ def main(argv=None):
     print("%d tests passed" % len(tests))
 
 
+def test_the_rotor_behind_the_spring_cannot_move_the_antiresonance():
+    """The compliance section's number is the joint's, and nothing on the far side of it enters."""
+    rows = bench.two_inertia_rows()
+    first = rows[0]["antiresonance_hz"]
+    assert all(abs(r["antiresonance_hz"] - first) < 1e-12 for r in rows), rows[:2]
+    # and the resonance is the antiresonance times sqrt(1 + Jl/Jm), which is the whole of the split
+    for r in rows:
+        assert abs(r["resonance_hz"] / r["antiresonance_hz"]
+                   - math.sqrt(1.0 + r["link_kgm2"] / r["motor_kgm2"])) < 1e-12, r
+        assert r["resonance_hz"] > r["antiresonance_hz"], r
+
+
+def test_the_rigid_node_model_is_below_the_antiresonance_and_so_is_the_wrong_sign():
+    """Putting the reflected rotor on the link's own node slows the joint; behind the spring it does not."""
+    rows = bench.two_inertia_rows()
+    for r in rows:
+        assert r["rigid_hz"] < r["antiresonance_hz"], r
+    geared = [r for r in rows if r["ratio"] == 50.0 and abs(r["rotor_kgm2"] - 1e-4) < 1e-15][0]
+    assert 1.2 < geared["motor_over_link"] < 1.4, geared["motor_over_link"]
+
+
+def test_the_readme_quotes_the_two_inertia_table():
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    for line in bench.two_inertia_markdown(bench.two_inertia_rows()).splitlines():
+        if line.startswith("|"):
+            assert line in text, line
+
+
 def test_the_slices_partition_the_suite():
     """--part k/n has to be a partition for any n, which is what makes it usable in a short window."""
     names = [t.__name__ for t in _all_tests()]

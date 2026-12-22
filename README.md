@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-174%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-177%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1481,8 +1481,13 @@ table published before this section stands.
   stiffness also varies around a revolution, two cycles per turn, and at 30 N m a 20% ripple swings
   the joint's deflection from 25.0 to 37.5 mrad - 1.57 mm of tool error at the compliance section's
   scale, coming and going with the pose at a fixed load, which is neither an offset nor a scale and
-  so survives every calibration. What is still not modelled is a flexible link (only the joint is a
-  spring) and the motor side of the inertia.
+  so survives every calibration. The motor side of the inertia is in now (`two_inertia_rows`,
+  the section above): the rotor reflects through the reduction as `N^2 J_rotor`, sits on the far side
+  of the joint's spring, and adds a mode at `sqrt(K (1/Jm + 1/Jl))` above the joint's own
+  antiresonance rather than moving it - 1591.6 Hz against 11.4 at 1:1, 15.2 against 11.4 at 50:1.
+  Putting the rotor on the link's own node instead, which is the obvious shortcut, gives 7.5 Hz at
+  50:1 and is wrong in sign. What is still not modelled is a flexible link: only the joint is a
+  spring.
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there. Its per-solve
   time is wall clock, so it is printed by `armlab bench` and not committed: only the ratio against the
@@ -2303,17 +2308,88 @@ spring is worth 0.38 mm, which is more than the encoder costs, and it is the one
 calibration cannot touch - a calibration is measured at the torque it is measured at.
 
 The resonance column is the part that is not an error at all. At 200 N m/rad the joint the
-arm works hardest rings at 5.1 Hz with the rest of the arm locked - the motor side is not in
-this inertia, so a real drive's reflected rotor through a large reduction would lower it -
-and a loop with the bandwidth the encoder section uses has to live with that. A spring below
-the bandwidth is a stability question; the millimetres above are the accuracy one.
+arm works hardest rings at 5.1 Hz with the rest of the arm locked. The rotor sits on the far
+side of that spring, so it cannot move this frequency at all - what it adds is a second mode
+above it, priced in the section below (`two_inertia_rows`). A spring below the loop's
+bandwidth is a stability question; the millimetres above are the accuracy one.
 
 The resonance column is the half of this that is not an accuracy number at all. `sqrt(K / M)` with `M`
 the link-side inertia this model already has: at a few hundred newton-metres per radian the joint the
 arm works hardest rings inside the bandwidth the encoder section uses, and a spring below the loop's
-bandwidth is a stability question rather than a millimetre. The motor side is not in that inertia, so
-a real drive's rotor reflected through a large reduction would pull the frequency down further - which
-is the direction that makes it worse.
+bandwidth is a stability question rather than a millimetre. The rotor does not pull that frequency
+down - it sits on the far side of the spring and adds a mode above it instead, which the section below
+works out.
+
+## The rotor on the far side of the spring, which is a second mode rather than a slower one
+
+The Limits say the motor side of the inertia is not modelled, and the compliance section above says in
+its own prose that a reflected rotor "would pull the frequency down". Neither is right, and the second
+one is worth correcting rather than extending: the rotor is not on the link's node. A harmonic drive's
+compliance sits between the gearbox output and the arm, so the rotor is on the *far* side of the
+spring, and a mass on the far side of a spring cannot slow the joint's own antiresonance - it adds a
+mode above it. That pair is the whole of a two-inertia drive: the antiresonance is `sqrt(K / Jl)`, the
+resonance is `sqrt(K (1/Jm + 1/Jl))` with `Jm = N^2 J_rotor`, and the gap between them is
+`sqrt(1 + Jl/Jm)`.
+
+```bash
+python3 -c "from armlab import bench; print(bench.two_inertia_markdown(bench.two_inertia_rows()))"
+```
+```
+| reduction | rotor | reflected to the joint | link | antiresonance | resonance | split | a rigid coupling would say |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1:1 | 100 g cm2 | 0.000 kg m2 | 0.1945 kg m2 | 11.4 Hz | 1591.6 Hz | 139.46 | 11.4 Hz |
+| 1:1 | 500 g cm2 | 0.000 kg m2 | 0.1945 kg m2 | 11.4 Hz | 711.9 Hz | 62.37 | 11.4 Hz |
+| 1:1 | 1000 g cm2 | 0.000 kg m2 | 0.1945 kg m2 | 11.4 Hz | 503.4 Hz | 44.11 | 11.4 Hz |
+| 1:1 | 5000 g cm2 | 0.001 kg m2 | 0.1945 kg m2 | 11.4 Hz | 225.4 Hz | 19.75 | 11.4 Hz |
+| 10:1 | 100 g cm2 | 0.001 kg m2 | 0.1945 kg m2 | 11.4 Hz | 159.6 Hz | 13.98 | 11.4 Hz |
+| 10:1 | 500 g cm2 | 0.005 kg m2 | 0.1945 kg m2 | 11.4 Hz | 72.1 Hz | 6.32 | 11.3 Hz |
+| 10:1 | 1000 g cm2 | 0.010 kg m2 | 0.1945 kg m2 | 11.4 Hz | 51.6 Hz | 4.52 | 11.1 Hz |
+| 10:1 | 5000 g cm2 | 0.050 kg m2 | 0.1945 kg m2 | 11.4 Hz | 25.2 Hz | 2.21 | 10.2 Hz |
+| 25:1 | 100 g cm2 | 0.006 kg m2 | 0.1945 kg m2 | 11.4 Hz | 64.7 Hz | 5.67 | 11.2 Hz |
+| 25:1 | 500 g cm2 | 0.031 kg m2 | 0.1945 kg m2 | 11.4 Hz | 30.7 Hz | 2.69 | 10.6 Hz |
+| 25:1 | 1000 g cm2 | 0.062 kg m2 | 0.1945 kg m2 | 11.4 Hz | 23.1 Hz | 2.03 | 9.9 Hz |
+| 25:1 | 5000 g cm2 | 0.312 kg m2 | 0.1945 kg m2 | 11.4 Hz | 14.5 Hz | 1.27 | 7.1 Hz |
+| 50:1 | 100 g cm2 | 0.025 kg m2 | 0.1945 kg m2 | 11.4 Hz | 33.8 Hz | 2.96 | 10.7 Hz |
+| 50:1 | 500 g cm2 | 0.125 kg m2 | 0.1945 kg m2 | 11.4 Hz | 18.2 Hz | 1.60 | 8.9 Hz |
+| 50:1 | 1000 g cm2 | 0.250 kg m2 | 0.1945 kg m2 | 11.4 Hz | 15.2 Hz | 1.33 | 7.5 Hz |
+| 50:1 | 5000 g cm2 | 1.250 kg m2 | 0.1945 kg m2 | 11.4 Hz | 12.3 Hz | 1.07 | 4.2 Hz |
+| 100:1 | 100 g cm2 | 0.100 kg m2 | 0.1945 kg m2 | 11.4 Hz | 19.6 Hz | 1.72 | 9.3 Hz |
+| 100:1 | 500 g cm2 | 0.500 kg m2 | 0.1945 kg m2 | 11.4 Hz | 13.5 Hz | 1.18 | 6.0 Hz |
+| 100:1 | 1000 g cm2 | 1.000 kg m2 | 0.1945 kg m2 | 11.4 Hz | 12.5 Hz | 1.09 | 4.6 Hz |
+| 100:1 | 5000 g cm2 | 5.000 kg m2 | 0.1945 kg m2 | 11.4 Hz | 11.6 Hz | 1.02 | 2.2 Hz |
+
+The antiresonance is 11.4 Hz in every row, because it is the joint's spring against the link
+and the rotor sits on the far side of that spring, where it cannot change it. What the
+reduction buys is the split above it. A 1000 g cm2 rotor direct-driven is 0.0005 of the
+link's inertia, so the second mode is at 503 Hz and the drive is a motor on a soft joint;
+the same rotor at 50:1 reflects 0.250 kg m2, 1.29 times the link, and the two modes collapse
+to 11.4 and 15.2 Hz. So a gearbox does not lower the joint's resonance - it fills in the
+notch above it, and past about 25:1 the pair is a single rigid body on the joint's spring.
+
+The last column is the model this replaces. Adding the reflected rotor to the link's own
+node - the obvious way to include it - gives 7.5 Hz at 50:1, 34% below the antiresonance and
+nowhere near the resonance, because a mass on the same node can only slow the joint down
+while a mass behind the spring adds a mode above it. Neither frequency is in the loop this
+repository simulates: its bandwidth is 2 Hz, well under the 11.4 Hz antiresonance, so the
+notch is a design constraint here only for an arm asked to run faster than its joint.
+```
+
+The antiresonance is 11.4 Hz in every row, which is the compliance section's number and not a
+coincidence: it is the joint's spring against the link, and nothing on the other side of that spring
+can enter it. What the reduction decides is how far above it the resonance sits. A 100 g cm2 rotor
+direct-driven is a four-thousandth of this link's inertia, so the second mode is at 1591.6 Hz and the
+motor is effectively on its own; the same rotor at 50:1 reflects 0.250 kg m2, 1.29 times the link, and
+the two modes are 11.4 and 15.2 Hz. Past about 25:1 the drive is a single rigid body on the joint's
+spring, and below it the notch is wide.
+
+The last column is the model this replaces: putting the reflected rotor on the link's own node, which
+is the obvious way to include it, gives 7.5 Hz at 50:1 - 34% below the antiresonance and nowhere near
+the resonance. A mass on the same node can only slow the joint down; a mass behind the spring adds a
+mode above it, and the two models do not agree in sign, let alone in size.
+
+None of this is inside the loop this repository simulates: that loop runs at 2 Hz, well under the
+11.4 Hz antiresonance, so the notch is a constraint here only for an arm asked to run faster than its
+joint - which is exactly the arm a 50:1 gearbox with a stiff joint is built to be.
 
 ## Reproduce it
 
@@ -2337,7 +2413,7 @@ python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
 python3 -m armlab motor-shape --json > results/motor_shape.json   # the motor curve's shape
-python3 tests/test_armlab.py     # 174 tests, no pytest needed
+python3 tests/test_armlab.py     # 177 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
