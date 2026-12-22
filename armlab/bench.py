@@ -1008,9 +1008,6 @@ def main():
     print(markdown)
 
 
-if __name__ == "__main__":
-    main()
-
 
 #: encoder resolutions to price in the closed loop, counts per revolution
 ENCODER_COUNTS = (None, 16384, 4096, 1024)
@@ -1292,3 +1289,89 @@ def two_inertia_markdown(rows):
             100.0 * (1.0 - geared["rigid_hz"] / geared["antiresonance_hz"]),
             rows[0]["antiresonance_hz"]), width=92))
     return "\n".join(out)
+
+
+#: the links as tubes: outer radius is the capsule radius the collision model already assumes, and
+#: the wall and the material are what would have to be true for the links to be aluminium tubes
+LINK_TUBES = (("base column", 0.12, 0.055), ("upper arm", 0.30, 0.045),
+              ("forearm", 0.26, 0.035), ("wrist housing", 0.08, 0.030))
+LINK_WALL_M = 0.002
+LINK_MODULUS_PA = 70.0e9
+LINK_DENSITY_KG_M3 = 2700.0
+
+
+def link_second_moment_m4(outer_m: float, wall_m: float = LINK_WALL_M) -> float:
+    """``pi/4 (ro^4 - ri^4)``: a tube's bending second moment about a diameter."""
+    if outer_m <= wall_m:
+        raise ValueError("the wall has to be thinner than the tube")
+    return math.pi / 4.0 * (outer_m ** 4 - (outer_m - wall_m) ** 4)
+
+
+def link_bending_rows(tubes=LINK_TUBES, masses=None, wall_m: float = LINK_WALL_M,
+                      modulus_pa: float = LINK_MODULUS_PA,
+                      density_kg_m3: float = LINK_DENSITY_KG_M3,
+                      payload_kg: float = 0.0) -> list[dict]:
+    """The link as a spring, which the two-inertia section says is the one thing still not modelled.
+
+    A link is a cantilever with the rest of the arm hanging off its end, so it has a first bending mode
+    and a static droop, and both are computable from the geometry the collision model already assumes
+    - the capsule radius as the tube's outer radius, a 2 mm wall, aluminium. Rayleigh's method with a
+    tip mass gives ``w = sqrt(3 E I / (L^3 (m_tip + 0.24 m_link)))``, the 0.24 being the beam's own
+    effective mass, and the droop under that mass is ``m_tip g L^3 / (3 E I)`` plus the link's own
+    weight as a distributed load.
+
+    The point is not the number but its size against the joint's: if the link is two orders of
+    magnitude stiffer than the joint's spring, then the joint is the spring and the omission is a
+    bounded one - and the bound is what this returns.
+    """
+    masses = dynamics.MASSES if masses is None else np.asarray(masses, dtype=float)
+    rows = []
+    for i, (name, length_m, radius_m) in enumerate(tubes):
+        moment = link_second_moment_m4(radius_m, wall_m)
+        area = math.pi * (radius_m ** 2 - (radius_m - wall_m) ** 2)
+        m_link = density_kg_m3 * area * length_m
+        tip = float(np.sum(masses[i + 1:])) + payload_kg
+        effective = tip + 0.24 * m_link
+        omega = math.sqrt(3.0 * modulus_pa * moment / (length_m ** 3 * effective))
+        droop = (tip * dynamics.G * length_m ** 3 / (3.0 * modulus_pa * moment)
+                 + m_link * dynamics.G * length_m ** 3 / (8.0 * modulus_pa * moment))
+        rows.append({"link": name, "length_m": length_m, "radius_m": radius_m,
+                     "moment_m4": moment, "link_mass_kg": m_link, "tip_mass_kg": tip,
+                     "bending_hz": omega / (2.0 * math.pi), "droop_m": droop})
+    return rows
+
+
+def link_bending_markdown(rows) -> str:
+    out = ["| link | length | tube | its own mass | the mass beyond it | bending frequency | droop at its tip |",
+           "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %s | %.0f mm | %.0f mm od | %.2f kg | %.2f kg | %.0f Hz | %.4f mm |" % (
+            r["link"], 1000.0 * r["length_m"], 2000.0 * r["radius_m"], r["link_mass_kg"],
+            r["tip_mass_kg"], r["bending_hz"], 1000.0 * r["droop_m"]))
+    out.append("")
+    softest = min(rows, key=lambda r: r["bending_hz"])
+    total = sum(r["droop_m"] for r in rows)
+    out.append(textwrap.fill(
+        "The softest link is the %s at %.0f Hz, and every one of them is far above the %.1f Hz the "
+        "joint's own spring puts on this arm - so the joint is the spring and the link is a stiff "
+        "member hanging off it, which is the answer the two-inertia section's omission needed. The "
+        "droops are smaller still: %.4f mm at the tool for the four of them together, against the "
+        "3.76 mm the joint's own compliance puts there at 1000 N m/rad and the 0.002 mm a "
+        "three-pose calibration leaves. Link bending is the smallest of the four error sources in "
+        "this file and the only one no calibration could remove." % (
+            softest["link"], softest["bending_hz"], 11.4, 1000.0 * total), width=92))
+    out.append("")
+    out.append(textwrap.fill(
+        "What would swap them is a link far more slender than this one: the upper arm's second "
+        "moment would have to fall by a factor of about 900, which for the same wall is an 11 mm tube "
+        "instead of a 90 mm one, before its bending mode reached the joint's 11.4 Hz. The place "
+        "it does come close is the direct-drive row of the two-inertia table: at 1:1 with a 100 g cm2 "
+        "rotor that resonance is 1592 Hz and with a 5000 g cm2 one 225, so the first of those is "
+        "above the upper arm's %.0f Hz and the second below it - a direct-drive arm is link-limited "
+        "before it is joint-limited, and a geared one is the other way round at every rotor in the "
+        "table. This arm is the geared case." % (softest["bending_hz"],), width=92))
+    return "\n".join(out)
+
+
+if __name__ == '__main__':
+    main()

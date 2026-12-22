@@ -363,6 +363,51 @@ def test_the_readme_quotes_the_two_inertia_table():
             assert line in text, line
 
 
+def test_a_link_is_a_tube_and_its_second_moment_is_pi_over_four_ro_fourth_minus_ri_fourth():
+    got = bench.link_second_moment_m4(0.045, 0.002)
+    want = math.pi / 4.0 * (0.045 ** 4 - 0.043 ** 4)
+    assert abs(got - want) < 1e-18, (got, want)
+
+
+def test_a_thicker_wall_is_a_stiffer_link_and_a_longer_one_a_softer_link():
+    plain = bench.link_bending_rows()
+    thick = bench.link_bending_rows(wall_m=0.004)
+    # the same four links with a heavier wall: more second moment, and the mode follows it up
+    assert all(t["moment_m4"] > p["moment_m4"] for p, t in zip(plain, thick))
+    assert all(t["bending_hz"] > p["bending_hz"] for p, t in zip(plain, thick))
+    # and doubling one link's length, with the same tip mass on it, more than halves its mode
+    short = bench.link_bending_rows(tubes=(("upper arm", 0.30, 0.045),))[0]
+    long_ = bench.link_bending_rows(tubes=(("upper arm", 0.60, 0.045),))[0]
+    assert long_["bending_hz"] < 0.5 * short["bending_hz"], (short["bending_hz"], long_["bending_hz"])
+
+
+def test_the_joint_is_the_spring_and_the_link_is_not():
+    """The Limits' last omission, bounded: the softest link is far above the joint's own 11.4 Hz."""
+    rows = bench.link_bending_rows()
+    softest = min(rows, key=lambda r: r["bending_hz"])
+    assert softest["link"] == "upper arm", softest
+    assert softest["bending_hz"] > 300.0
+    # and its static droop is under a hundredth of a millimetre, against the compliance's millimetres
+    assert sum(r["droop_m"] for r in rows) < 1e-5, [r["droop_m"] for r in rows]
+
+
+def test_the_readme_quotes_the_link_bending_table():
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    for line in bench.link_bending_markdown(bench.link_bending_rows()).splitlines():
+        if line.startswith("|"):
+            assert line in text, line
+
+
+def test_the_generator_runs_from_the_last_line_of_its_file():
+    """The guard used to sit above the encoder and two-inertia sections, so main() could not see them."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "armlab", "bench.py")
+    lines = [l for l in open(path).read().splitlines() if l.strip()]
+    assert lines[-1] == "    main()", lines[-1]
+    assert lines[-2] == "if __name__ == '__main__':", lines[-2]
+
+
 def test_the_slices_partition_the_suite():
     """--part k/n has to be a partition for any n, which is what makes it usable in a short window."""
     names = [t.__name__ for t in _all_tests()]

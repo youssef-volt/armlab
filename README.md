@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-177%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-182%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1486,8 +1486,11 @@ table published before this section stands.
   of the joint's spring, and adds a mode at `sqrt(K (1/Jm + 1/Jl))` above the joint's own
   antiresonance rather than moving it - 1591.6 Hz against 11.4 at 1:1, 15.2 against 11.4 at 50:1.
   Putting the rotor on the link's own node instead, which is the obvious shortcut, gives 7.5 Hz at
-  50:1 and is wrong in sign. What is still not modelled is a flexible link: only the joint is a
-  spring.
+  50:1 and is wrong in sign. A flexible link is priced now (`link_bending_rows`, the section below): the links as aluminium
+  tubes on the capsule radii give 361 Hz for the upper arm against the joint's 11.4, and
+  0.0036 mm of droop at the tool against the compliance's 3.76, so the joint is the spring and
+  the omission is bounded - the link's own dynamics are still absent, and so are the tool's
+  compliance, the belt and the coupling.
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there. Its per-solve
   time is wall clock, so it is printed by `armlab bench` and not committed: only the ratio against the
@@ -2391,6 +2394,60 @@ None of this is inside the loop this repository simulates: that loop runs at 2 H
 11.4 Hz antiresonance, so the notch is a constraint here only for an arm asked to run faster than its
 joint - which is exactly the arm a 50:1 gearbox with a stiff joint is built to be.
 
+## The link as a spring, which is the last one not modelled
+
+The Limits end the joint-spring story with "what is still not modelled is a flexible link: only the
+joint is a spring". A link is a cantilever with the rest of the arm hanging off its end, so it has a
+first bending mode and a static droop, and both come out of the geometry the collision model already
+assumes: the capsule radius as the tube's outer radius, a 2 mm wall, aluminium at 70 GPa. Rayleigh's
+method with a tip mass gives the mode, and the droop is the tip load's `m g L^3 / (3 E I)` plus the
+link's own weight as a distributed load.
+
+```bash
+python3 -c "from armlab import bench; print(bench.link_bending_markdown(bench.link_bending_rows()))"
+```
+```
+| link | length | tube | its own mass | the mass beyond it | bending frequency | droop at its tip |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| base column | 120 mm | 110 mm od | 0.22 kg | 1.50 kg | 1401 Hz | 0.0001 mm |
+| upper arm | 300 mm | 90 mm od | 0.45 kg | 0.70 kg | 361 Hz | 0.0020 mm |
+| forearm | 260 mm | 70 mm od | 0.30 kg | 0.30 kg | 448 Hz | 0.0014 mm |
+| wrist housing | 80 mm | 60 mm od | 0.08 kg | 0.10 kg | 3662 Hz | 0.0000 mm |
+
+The softest link is the upper arm at 361 Hz, and every one of them is far above the 11.4 Hz
+the joint's own spring puts on this arm - so the joint is the spring and the link is a stiff
+member hanging off it, which is the answer the two-inertia section's omission needed. The
+droops are smaller still: 0.0036 mm at the tool for the four of them together, against the
+3.76 mm the joint's own compliance puts there at 1000 N m/rad and the 0.002 mm a three-pose
+calibration leaves. Link bending is the smallest of the four error sources in this file and
+the only one no calibration could remove.
+
+What would swap them is a link far more slender than this one: the upper arm's second moment
+would have to fall by a factor of about 900, which for the same wall is an 11 mm tube
+instead of a 90 mm one, before its bending mode reached the joint's 11.4 Hz. The place it
+does come close is the direct-drive row of the two-inertia table: at 1:1 with a 100 g cm2
+rotor that resonance is 1592 Hz and with a 5000 g cm2 one 225, so the first of those is
+above the upper arm's 361 Hz and the second below it - a direct-drive arm is link-limited
+before it is joint-limited, and a geared one is the other way round at every rotor in the
+table. This arm is the geared case.
+```
+
+The answer is a bounded omission rather than an interesting one: the softest link is the upper arm at
+361 Hz, thirty times the 11.4 Hz the joint's own spring puts on this arm, so the joint is the spring
+and the link is a stiff member hanging off it. The droops say the same thing louder - 0.0036 mm at the
+tool for all four links together, against the 3.76 mm the joint's compliance puts there at
+1000 N m/rad and the 0.002 mm a three-pose calibration leaves. It is the smallest of the four error
+sources in this file, and the only one no calibration could remove.
+
+Where the two would swap is a link far more slender than this one, or a direct drive: at 1:1 with a
+100 g cm2 rotor the two-inertia resonance is 1592 Hz, above the upper arm's 361, so a direct-drive arm
+is link-limited before it is joint-limited. Every geared row in that table is below the link's mode,
+which is why this arm is the joint-limited case and the omission costs it nothing.
+
+What this still does not have is a flexible link's dynamics - the mode is a frequency and the droop is
+a static number, not a state in the dynamics - and the tool's own compliance, the belt and the
+coupling are all absent with it.
+
 ## Reproduce it
 
 ```bash
@@ -2413,7 +2470,7 @@ python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
 python3 -m armlab motor-shape --json > results/motor_shape.json   # the motor curve's shape
-python3 tests/test_armlab.py     # 177 tests, no pytest needed
+python3 tests/test_armlab.py     # 182 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
