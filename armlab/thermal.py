@@ -245,6 +245,45 @@ def park_travel(park_pose, task_xyz, limits=None):
             "task_pose": q.tolist(), "travel_rad": travel}
 
 
+def park_travel_time(park_pose, task_xyz, limits=None):
+    """The same trip in seconds, which is the number the travel in radians is standing in for.
+
+    The park section says its travel is the sum of the joint angles moved and not the time it takes,
+    so a joint moving 3 rad slowly costs more than the sum says. The timing model already answers
+    that: ``timing.move`` paces the whole path by the tightest joint, so the duration is the move's
+    own number and the joint that binds it is named. This is the same trip as :func:`park_travel`,
+    measured the way a cell measures it.
+    """
+    from . import timing
+    base = park_travel(park_pose, task_xyz, limits)
+    if not base.get("reachable"):
+        return base
+    mv = timing.move(np.asarray(park_pose, dtype=float),
+                     np.asarray(base["task_pose"], dtype=float))
+    out = dict(base)
+    out["duration_s"] = mv["duration_s"]
+    out["binding_joint"] = mv["binding_joint"]
+    return out
+
+
+def park_time_markdown(travel):
+    """The park travel table, with the seconds beside the radians and the joint that sets them."""
+    lines = ["| task pose | from the cheapest park | from the zero pose |",
+             "| --- | --- | --- |"]
+    for row in travel:
+        cells = []
+        for key in ("cheapest", "zero"):
+            r = row[key]
+            if not r.get("reachable"):
+                cells.append("unreachable")
+            else:
+                cells.append("%.2f rad, %.2f s (joint %d)" % (
+                    r["travel_rad"], r["duration_s"], r["binding_joint"]))
+        lines.append("| %s | %s | %s |" % (
+            "(%s)" % " ".join("%.2f" % v for v in row["task_xyz"]), cells[0], cells[1]))
+    return "\n".join(lines)
+
+
 def park_tasks_markdown(travel):
     """The travel lines for a cell's task set: the mean and the worst, not one pick's number."""
     lines = ["| task pose | travel from the cheapest park | from the zero pose |",

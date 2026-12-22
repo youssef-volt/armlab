@@ -1968,8 +1968,39 @@ answer, where the same pose came out cheaper to leave.
 
 What this cannot say: the task set is whatever the caller passes, and a cell that reaches to both
 sides of the base is not the same as one that reaches up; the tool is assumed to point straight down,
-which is the usual pick and a choice this makes; and the travel is the sum of the joint angles moved,
-not the time it takes, so a joint moving 3 rad slowly costs more than the number says.
+which is the usual pick and a choice this makes; and the travel is reported both ways in the section above
+(`park_travel_time`): in radians, where the heat-optimal park is 0.18 rad shorter to leave, and in
+seconds, where it is 0.12 s slower on one pick and 0.49 s slower on the other, because the joint that
+binds the move is not the joint that carries the angle sum.
+### The same trip in seconds, which reverses the answer
+
+The park section said its travel is the sum of the joint angles moved and not the time it takes, so a
+joint moving 3 rad slowly costs more than the sum says. `timing.move` already paces a path by the
+tightest joint, so the trip has a duration and a joint that binds it - and the two parks do not rank
+the same way in seconds as they do in radians.
+
+```bash
+python3 -c "from armlab import thermal; r = thermal.park_search(payload_kg=3.0, n=4000, seed=0); tasks = [(0.35, 0.10, 0.15), (0.30, -0.15, 0.25)]; rows = [{'task_xyz': list(t), 'cheapest': thermal.park_travel_time(r['best']['pose'], t), 'zero': thermal.park_travel_time([0.0] * 6, t)} for t in tasks]; print(thermal.park_time_markdown(rows))"
+```
+```
+| task pose | from the cheapest park | from the zero pose |
+| --- | --- | --- |
+| (0.35 0.10 0.15) | 7.02 rad, 1.24 s (joint 5) | 7.20 rad, 1.12 s (joint 5) |
+| (0.30 -0.15 0.25) | 7.17 rad, 1.55 s (joint 0) | 6.60 rad, 1.06 s (joint 5) |
+```
+
+On the first pick the heat-optimal park is the shorter trip in radians and the *slower* one in
+seconds: 7.02 rad against 7.20, and 1.24 s against 1.12. That is the radian sum ranking the two parks
+the wrong way round. On the second pick it is slower both ways, 7.17 rad and 1.55 s against 6.60 and
+1.06, and the reason is in the binding joint: that move is set by the base, joint 0, which is slow,
+while the zero pose's is set by the wrist roll that dominates the radian sum. A pose that moves the
+base less is a pose that gets there sooner, and the sum of angles cannot see that.
+
+So the sentence the section used to end on is right and its conclusion was not: the radians are a
+proxy for the time, and on this cell the proxy ranks the two parks the wrong way round. The park
+table's own question - which pose is cheapest to hold - is unaffected, because holding is heat; what
+changes is the answer to leaving it.
+
 ### What the joints' own friction carries
 
 The rows above are the motor's torque alone, which is what the winding's heat follows. A joint also
@@ -2306,7 +2337,7 @@ python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
 python3 -m armlab motor-shape --json > results/motor_shape.json   # the motor curve's shape
-python3 tests/test_armlab.py     # 171 tests, no pytest needed
+python3 tests/test_armlab.py     # 174 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

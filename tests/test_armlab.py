@@ -2047,5 +2047,50 @@ def test_the_readme_quotes_the_softening_table():
         assert " | ".join(want) in block, want
 
 
+def test_the_park_trip_in_seconds_reverses_the_radian_ranking():
+    """The section's finding: the shorter trip in radians is the slower one in seconds."""
+    from armlab import thermal
+    r = thermal.park_search(payload_kg=3.0, n=4000, seed=0)
+    tasks = [(0.35, 0.10, 0.15), (0.30, -0.15, 0.25)]
+    first = thermal.park_travel_time(r["best"]["pose"], tasks[0])
+    first_zero = thermal.park_travel_time([0.0] * 6, tasks[0])
+    # the reversal: fewer radians, more seconds
+    assert first["travel_rad"] < first_zero["travel_rad"], (first, first_zero)
+    assert first["duration_s"] > first_zero["duration_s"], (first, first_zero)
+    # and on the second pick it is slower both ways, which is not a reversal but the same mechanism
+    second = thermal.park_travel_time(r["best"]["pose"], tasks[1])
+    second_zero = thermal.park_travel_time([0.0] * 6, tasks[1])
+    assert second["travel_rad"] > second_zero["travel_rad"], (second, second_zero)
+    assert second["duration_s"] > second_zero["duration_s"], (second, second_zero)
+    assert second["binding_joint"] == 0 and second_zero["binding_joint"] == 5
+
+
+def test_the_seconds_come_from_the_timing_model_and_not_from_the_angle_sum():
+    from armlab import thermal, timing
+    r = thermal.park_search(payload_kg=3.0, n=4000, seed=0)
+    t_xyz = (0.30, -0.15, 0.25)
+    trip = thermal.park_travel_time(r["best"]["pose"], t_xyz)
+    mv = timing.move(np.asarray(r["best"]["pose"], dtype=float),
+                     np.asarray(trip["task_pose"], dtype=float))
+    assert abs(trip["duration_s"] - mv["duration_s"]) < 1e-12
+    assert trip["binding_joint"] == mv["binding_joint"]
+    # and the radian sum alone would not have picked that joint: it is not the largest single move
+    dq = np.abs(np.asarray(trip["task_pose"], float) - np.asarray(r["best"]["pose"], float))
+    assert int(np.argmax(dq)) != trip["binding_joint"] or dq[trip["binding_joint"]] < dq.sum()
+
+
+def test_the_readme_quotes_the_park_time_table():
+    from armlab import thermal
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    r = thermal.park_search(payload_kg=3.0, n=4000, seed=0)
+    tasks = [(0.35, 0.10, 0.15), (0.30, -0.15, 0.25)]
+    rows = [{"task_xyz": list(t_xyz),
+             "cheapest": thermal.park_travel_time(r["best"]["pose"], t_xyz),
+             "zero": thermal.park_travel_time([0.0] * 6, t_xyz)} for t_xyz in tasks]
+    for line in thermal.park_time_markdown(rows).splitlines():
+        assert line in text, line
+
+
 if __name__ == "__main__":
     main()
