@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-168%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-171%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1477,9 +1477,12 @@ table published before this section stands.
   removes it. The same section reports the joint's own locked resonance, which at these stiffnesses
   sits inside the loop's bandwidth. A stiffness that varies with the load is
   priced in the section above (`softened_deflection_rad`): two slopes with a knee, worth 50% more
-  deflection at twice the knee torque and 225% at four times on the softest ratio. What is still not
-  modelled is a flexible link (only the joint is a spring), the motor side of the inertia, and a
-  stiffness that varies with the angle as well as the load.
+  deflection at twice the knee torque and 225% at four times on the softest ratio. The angle half is priced in the same section (`stiffness_ripple_rows`): a harmonic drive's
+  stiffness also varies around a revolution, two cycles per turn, and at 30 N m a 20% ripple swings
+  the joint's deflection from 25.0 to 37.5 mrad - 1.57 mm of tool error at the compliance section's
+  scale, coming and going with the pose at a fixed load, which is neither an offset nor a scale and
+  so survives every calibration. What is still not modelled is a flexible link (only the joint is a
+  spring) and the motor side of the inertia.
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there. Its per-solve
   time is wall clock, so it is printed by `armlab bench` and not committed: only the ratio against the
@@ -2155,6 +2158,38 @@ then increasingly optimistic, and the error is largest at the peak of the move, 
 the compliance section already says the error lives. The knee and the ratio are assumed, like the
 stiffness itself - a real curve is a manufacturer's measurement, and this is the shape it has.
 
+### The same stiffness varies with the angle, and that is the part a calibration cannot see
+
+The Limits' other half of that sentence: the stiffness varies with the load, which the section above
+prices, and with the angle. A harmonic drive's stiffness is not constant around a revolution either -
+the wave generator's elliptical shape gives two stiffness cycles per turn - so
+`k(theta) = k0 (1 + eps cos(2 theta))`. Hold the torque and turn the joint, and the deflection swings
+between `tau / (k0 (1 + eps))` and `tau / (k0 (1 - eps))`.
+
+```bash
+python3 -c "from armlab import bench; print(bench.stiffness_ripple_markdown(bench.stiffness_ripple_rows()))"
+```
+```
+<!-- ripple:start -->
+| stiffness ripple | deflection at the nominal stiffness | smallest over a turn | largest | swing |
+| ---: | ---: | ---: | ---: | ---: |
+| 0% | 30.000 mrad | 30.000 mrad | 30.000 mrad | 0.0% of nominal |
+| 5% | 30.000 mrad | 28.571 mrad | 31.579 mrad | 10.0% of nominal |
+| 10% | 30.000 mrad | 27.273 mrad | 33.333 mrad | 20.2% of nominal |
+| 20% | 30.000 mrad | 25.000 mrad | 37.500 mrad | 41.7% of nominal |
+<!-- ripple:end -->
+```
+
+At 30 N m and 1000 N m per rad the nominal deflection is 30 mrad, and a 20% ripple takes it from 25.0
+to 37.5 mrad - a 12.5 mrad swing, which at the compliance section's 3.76 mm is 1.57 mm of tool error
+that comes and goes with the pose at a fixed load. The reason it matters is the shape: a calibration
+measured at one pose can remove an offset and a scale, and this is neither. It is a function of where
+the joint is, so it survives every calibration and shows up as a repeatable error that depends on the
+move rather than on the arm.
+
+`eps` is an assumption like the stiffness itself, and the sweep is the only honest way to put it in a
+table: a real drive's ripple is a manufacturer's measurement.
+
 ## The derivative filter a drive actually uses, and what it is worth
 
 The section above says resolution is a torque budget before it is an accuracy budget, and that the
@@ -2271,7 +2306,7 @@ python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
 python3 -m armlab motor-shape --json > results/motor_shape.json   # the motor curve's shape
-python3 tests/test_armlab.py     # 168 tests, no pytest needed
+python3 tests/test_armlab.py     # 171 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

@@ -2013,6 +2013,28 @@ def test_the_softening_refuses_a_ratio_or_knee_it_cannot_use():
         raise AssertionError("accepted %r" % (bad,))
 
 
+def test_a_stiffness_ripple_swings_the_deflection_by_its_closed_form():
+    rows = bench.stiffness_ripple_rows(ripples=(0.0, 0.2))
+    assert rows[0]["swing_pct"] == 0.0
+    want = 100.0 * (1.0 / (1.0 - 0.2) - 1.0 / (1.0 + 0.2))
+    assert abs(rows[1]["swing_pct"] - want) < 1e-9, (rows[1]["swing_pct"], want)
+    assert rows[1]["max_mrad"] > rows[1]["nominal_mrad"] > rows[1]["min_mrad"]
+
+
+def test_the_swing_grows_with_the_ripple_and_the_nominal_does_not_move():
+    rows = bench.stiffness_ripple_rows()
+    assert all(b["swing_mrad"] > a["swing_mrad"] for a, b in zip(rows, rows[1:]))
+    assert all(abs(r["nominal_mrad"] - rows[0]["nominal_mrad"]) < 1e-12 for r in rows)
+
+
+def test_the_readme_quotes_the_ripple_table():
+    rows = bench.stiffness_ripple_rows()
+    block = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                              "README.md")).read()
+    for line in bench.stiffness_ripple_markdown(rows).splitlines():
+        assert line in block, line
+
+
 def test_the_readme_quotes_the_softening_table():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     text = open(os.path.join(root, "README.md")).read()

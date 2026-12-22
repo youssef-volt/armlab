@@ -757,6 +757,47 @@ def speedup_band(ratio):
     return "under 10x"
 
 
+def stiffness_ripple_rows(stiffness_nm_per_rad=1000.0, ripples=(0.0, 0.05, 0.10, 0.20),
+                          torque_nm=30.0, cycles=2):
+    """What a stiffness that varies with the joint's angle does, at one fixed torque.
+
+    The Limits say the stiffness varies with the load, which the section above prices, and with the
+    angle, which is this one. A harmonic drive's stiffness is not constant around a revolution either:
+    the wave generator's elliptical shape gives two stiffness cycles per turn, so
+    ``k(theta) = k0 (1 + eps cos(2 theta))``. Hold the torque and turn the joint and the deflection
+    swings between ``tau / (k0 (1 + eps))`` and ``tau / (k0 (1 - eps))`` - which is the one shape a
+    calibration measured at a single pose cannot take out, because it is neither a scale error nor an
+    offset but a function of where the joint is.
+
+    ``eps`` is the fraction the stiffness swings either way. It is an assumption like the stiffness
+    itself, so it is swept.
+    """
+    if not 0.0 <= min(ripples) and max(ripples) < 1.0:
+        raise ValueError("a ripple is a fraction below one")
+    rows = []
+    for eps in ripples:
+        stiff = stiffness_nm_per_rad * (1.0 + eps * np.cos(np.linspace(0.0, 2.0 * np.pi, 721)))
+        stiff = np.maximum(stiff, 1e-9)
+        defl = torque_nm / stiff
+        nominal = torque_nm / stiffness_nm_per_rad
+        rows.append({"ripple": eps, "nominal_mrad": 1000.0 * nominal,
+                     "min_mrad": 1000.0 * float(defl.min()),
+                     "max_mrad": 1000.0 * float(defl.max()),
+                     "swing_mrad": 1000.0 * float(defl.max() - defl.min()),
+                     "swing_pct": 100.0 * float((defl.max() - defl.min()) / nominal),
+                     "cycles_per_rev": cycles})
+    return rows
+
+
+def stiffness_ripple_markdown(rows) -> str:
+    out = ["| stiffness ripple | deflection at the nominal stiffness | smallest over a turn | largest | swing |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f%% | %.3f mrad | %.3f mrad | %.3f mrad | %.1f%% of nominal |" % (
+            100.0 * r["ripple"], r["nominal_mrad"], r["min_mrad"], r["max_mrad"], r["swing_pct"]))
+    return "\n".join(out)
+
+
 def joint_compliance_case(stiffnesses=JOINT_STIFFNESS, move=SENSITIVITY_MOVE, samples=41,
                           payload_kg=0.0):
     """What the joint's own torsional stiffness costs at the tool.
