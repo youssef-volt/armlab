@@ -393,6 +393,32 @@ def test_a_belt_is_a_spring_in_series_and_the_softer_one_carries_the_deflection(
     assert abs(bench.belt_stiffness_nm_per_rad(1e5, 0.25, 0.025) - 250.0) < 1e-9
 
 
+def test_a_belt_span_is_a_string_and_its_mode_is_far_above_the_joints():
+    """The Limits' belt span mode, which is the half the stiffness section does not have."""
+    rows = bench.belt_span_rows()
+    # the control: the formula is sqrt(T/mu)/(2L), so tension and mass enter as a ratio and the
+    # frequency is exact at a known point
+    # a round point of the formula: sqrt(0.4 / 0.1) / (2 * 0.5) = 2 Hz exactly
+    assert abs(bench.belt_span_hz(0.4, 0.1, 0.5) - 2.0) < 1e-12
+    # halving the tension is 1/sqrt(2) of the frequency, not half of it
+    a = bench.belt_span_hz(480.0, 0.1, 0.125)
+    b = bench.belt_span_hz(240.0, 0.1, 0.125)
+    assert abs(b / a - 2.0 ** -0.5) < 1e-12
+    # every row is above the joint's own mode, and the slack end is the one that gets close
+    assert all(r["over_joint"] > 3.0 for r in rows), [round(r["over_joint"], 1) for r in rows]
+    lo = min(rows, key=lambda r: r["span_hz"])
+    hi = max(rows, key=lambda r: r["span_hz"])
+    assert lo["span_hz"] < 60.0 and hi["span_hz"] > 350.0, (lo["span_hz"], hi["span_hz"])
+
+
+def test_the_belt_span_table_is_the_one_in_the_README():
+    import os
+    md = bench.belt_span_markdown(bench.belt_span_rows())
+    readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "README.md")).read()
+    assert md in readme
+
+
 def test_the_belt_table_is_the_one_in_the_README():
     import os
     md = bench.belt_markdown(bench.belt_rows())

@@ -1329,6 +1329,74 @@ def belt_stiffness_nm_per_rad(ea_n: float, length_m: float, radius_m: float) -> 
     return ea_n / length_m * radius_m ** 2
 
 
+#: a belt's mass per metre, for a 9 to 25 mm HTD-5M: supplied, like every other belt number here, and
+#: swept rather than picked because no belt is specified
+BELT_MASS_PER_M = (0.05, 0.10, 0.20)
+#: the tension in the tight span, from the joint's own rated torque of 12 N m through the pulley radii
+#: above - 12 / 0.025 = 480 N at the 25 mm pulley - down to a slack belt
+BELT_TENSIONS_N = (480.0, 240.0, 120.0, 60.0, 30.0)
+
+
+def belt_span_hz(tension_n: float, mass_per_m: float, span_m: float) -> float:
+    """A belt span is a string: ``f = sqrt(T / mu) / (2 L)``.
+
+    The belt section prices the belt as a spring, which is what it is for the joint's mode - but a span
+    between two pulleys is also a stretched string, and a string has a transverse mode of its own. The
+    Limits name both halves as absent ("its span mode and its tension"), and neither needs a new
+    measurement: the tension is the joint's torque over the pulley radius, and the mass per metre is a
+    belt's, which is supplied and swept.
+    """
+    if tension_n <= 0.0 or mass_per_m <= 0.0 or span_m <= 0.0:
+        raise ValueError("a string has a positive tension, mass and length")
+    return math.sqrt(tension_n / mass_per_m) / (2.0 * span_m)
+
+
+def belt_span_rows(tensions=BELT_TENSIONS_N, masses=BELT_MASS_PER_M,
+                   length_m: float = BELT_LENGTH_M, joint_mode_hz: float = 11.4) -> list[dict]:
+    """Where a belt stops being a spring and starts being a string.
+
+    The span is taken as half the belt's pitch length, which is the free length between two equal
+    pulleys, and the belt's own mode is compared with the joint's - the mode the belt section reports
+    for the same joint, 11.4 Hz at the joint's assumed 1000 N m/rad. If the span mode is an order of
+    magnitude above it, the belt is a spring and the section above is the whole story; the bottom of
+    the sweep is where that stops being true.
+    """
+    span = 0.5 * length_m
+    rows = []
+    for tension in tensions:
+        for mass in masses:
+            hz = belt_span_hz(tension, mass, span)
+            rows.append({"tension_n": tension, "mass_per_m": mass, "span_m": span,
+                         "span_hz": hz, "over_joint": hz / joint_mode_hz})
+    return rows
+
+
+def belt_span_markdown(rows) -> str:
+    import textwrap
+    out = ["| tension in the tight span | belt mass per metre | span | the span's own mode | against the joint's 11.4 Hz |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f N | %.2f kg/m | %.0f mm | %.0f Hz | %.0fx |" % (
+            r["tension_n"], r["mass_per_m"], 1000.0 * r["span_m"], r["span_hz"],
+            r["over_joint"]))
+    out.append("")
+    lo = min(rows, key=lambda r: r["span_hz"])
+    hi = max(rows, key=lambda r: r["span_hz"])
+    out.append(textwrap.fill(
+        "Across the sweep the span's own mode runs from %.0f Hz - a slack belt at 30 N on the heaviest "
+        "one - to %.0f Hz, against the joint's 11.4 Hz mode and the 2.0 to 13.3 Hz the belt section "
+        "reports for the joint on a 50:1 drive. So over the range a drive actually runs at, the belt is "
+        "a spring and not a string: at the top of the sweep its transverse mode is %.0f times the "
+        "joint's, which is why the stiffness section's single spring is the right model. The bottom of "
+        "the sweep is where that thins out - a slack belt on a heavy one is %.0f times the joint's mode "
+        "rather than %.0f - and the scaling is a square root, so halving the tension costs 29%% of the "
+        "frequency and doubling the belt's mass the same. A slack belt is therefore the thing to watch, "
+        "not a heavy one, and a tensioned one never gets near the joint's own mode." % (
+            lo["span_hz"], hi["span_hz"], hi["over_joint"], lo["over_joint"],
+            hi["over_joint"]), width=92))
+    return "\n".join(out)
+
+
 def belt_rows(eas=BELT_EA_N, radii=BELT_RADII_M, length_m: float = BELT_LENGTH_M,
               joint_nm_per_rad: float = 1000.0, ratio: float = 50.0,
               rotor_kgm2: float = 1e-4) -> list[dict]:

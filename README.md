@@ -1490,7 +1490,7 @@ table published before this section stands.
   tubes on the capsule radii give 361 Hz for the upper arm against the joint's 11.4, and
   0.0036 mm of droop at the tool against the compliance's 3.76, so the joint is the spring and
   the omission is bounded - the link's own dynamics are still absent, and so are the tool's
-  compliance and the coupling. The belt is in now (`belt_stiffness_nm_per_rad`, `belt_rows`, the section below), as a sweep rather than a value because no belt is specified here: EA from 20 to 500 kN on 15 to 40 mm pulleys is 18 to 3200 N m/rad, which is 24% to 98% of the compliance against the joint's assumed 1000 - so on any real belt the joint's spring is the second spring, and the 50:1 mode is 2.0 to 13.3 Hz rather than 15.2. Its span mode and its tension are still absent.
+  compliance and the coupling. The belt is in now (`belt_stiffness_nm_per_rad`, `belt_rows`, the section below), as a sweep rather than a value because no belt is specified here: EA from 20 to 500 kN on 15 to 40 mm pulleys is 18 to 3200 N m/rad, which is 24% to 98% of the compliance against the joint's assumed 1000 - so on any real belt the joint's spring is the second spring, and the 50:1 mode is 2.0 to 13.3 Hz rather than 15.2. Its span mode is in now (`belt_span_hz`, `belt_span_rows`, the section below): a span is a string, and from a slack 30 N to the 480 N the joint's rated torque gives through a 25 mm pulley its mode runs 49 to 392 Hz, which is 4 to 34 times the joint's 11.4 Hz - so a tensioned belt is a spring and the section above is the whole story, while a slack one is where the string mode gets within a factor of four. The tension is supplied rather than set by an installation, and a belt's own damping is not here.
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there. Its per-solve
   time is wall clock, so it is printed by `armlab bench` and not committed: only the ratio against the
@@ -2489,6 +2489,46 @@ Both controls are checks: a belt stiff enough to be a rigid coupling returns the
 to six digits, and a zero-radius pulley has no torque stiffness at all. What is still missing is the
 belt's own dynamics - a span mode and a tooth mesh, neither of which is here - and the tension it needs,
 which is a design question that cannot be answered without the belt.
+
+### The span's own mode, which is where a belt stops being a spring
+
+The Limits say the belt's span mode and its tension are absent, and neither needs a measurement: a span
+between two pulleys is a stretched string with its own transverse mode, `f = sqrt(T/mu) / (2L)`, and the
+tension is the joint's rated torque over the pulley radius - 12 N m on a 25 mm pulley is 480 N. The mass
+per metre is a belt's, which is supplied and swept like the stiffness above.
+
+```bash
+python3 -c "from armlab import bench; print(bench.belt_span_markdown(bench.belt_span_rows()))"
+```
+```
+| tension in the tight span | belt mass per metre | span | the span's own mode | against the joint's 11.4 Hz |
+| ---: | ---: | ---: | ---: | ---: |
+| 480 N | 0.05 kg/m | 125 mm | 392 Hz | 34x |
+| 480 N | 0.10 kg/m | 125 mm | 277 Hz | 24x |
+| 480 N | 0.20 kg/m | 125 mm | 196 Hz | 17x |
+| 240 N | 0.05 kg/m | 125 mm | 277 Hz | 24x |
+| 240 N | 0.10 kg/m | 125 mm | 196 Hz | 17x |
+| 240 N | 0.20 kg/m | 125 mm | 139 Hz | 12x |
+| 120 N | 0.05 kg/m | 125 mm | 196 Hz | 17x |
+| 120 N | 0.10 kg/m | 125 mm | 139 Hz | 12x |
+| 120 N | 0.20 kg/m | 125 mm | 98 Hz | 9x |
+| 60 N | 0.05 kg/m | 125 mm | 139 Hz | 12x |
+| 60 N | 0.10 kg/m | 125 mm | 98 Hz | 9x |
+| 60 N | 0.20 kg/m | 125 mm | 69 Hz | 6x |
+| 30 N | 0.05 kg/m | 125 mm | 98 Hz | 9x |
+| 30 N | 0.10 kg/m | 125 mm | 69 Hz | 6x |
+| 30 N | 0.20 kg/m | 125 mm | 49 Hz | 4x |
+
+Across the sweep the span's own mode runs from 49 Hz - a slack belt at 30 N on the heaviest
+one - to 392 Hz, against the joint's 11.4 Hz mode and the 2.0 to 13.3 Hz the belt section
+reports for the joint on a 50:1 drive. So over the range a drive actually runs at, the belt
+is a spring and not a string: at the top of the sweep its transverse mode is 34 times the
+joint's, which is why the stiffness section's single spring is the right model. The bottom
+of the sweep is where that thins out - a slack belt on a heavy one is 4 times the joint's
+mode rather than 34 - and the scaling is a square root, so halving the tension costs 29% of
+the frequency and doubling the belt's mass the same. A slack belt is therefore the thing to
+watch, not a heavy one, and a tensioned one never gets near the joint's own mode.
+```
 
 ## The link as a spring, which is the last one not modelled
 
