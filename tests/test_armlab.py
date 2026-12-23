@@ -311,6 +311,43 @@ def _all_tests():
     return [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 
+
+def test_the_tool_compliance_is_the_closed_form_and_the_rigid_row_is_the_control():
+    """The tool's tip error and mode come from m g L^2 / K and sqrt(K / (m L^2)), and a rigid tool
+    leaves the joint's numbers alone - which is the control the sweep is read against."""
+    import math
+    rows = bench.tool_compliance_rows()
+    for r in rows:
+        tip = r["mass_kg"] * bench.GRAVITY_M_S2 * r["length_m"] ** 2 / r["stiffness_nm_per_rad"]
+        assert abs(r["tool_error_um"] - 1.0e6 * tip) < 1e-9 * max(1.0, r["tool_error_um"]), r
+        w = math.sqrt(r["stiffness_nm_per_rad"] / (r["mass_kg"] * r["length_m"] ** 2))
+        assert abs(r["tool_hz"] - w / (2.0 * math.pi)) < 1e-9, r
+    rigid = [r for r in rows if r["stiffness_nm_per_rad"] == max(x["stiffness_nm_per_rad"] for x in rows)]
+    assert all(r["tool_error_um"] < 1.0 for r in rigid), rigid
+    assert all(r["against_joint"] > 1.0 for r in rows), "the tool must never exceed the joint's own error"
+    assert all(r["tool_error_um"] > 0.0 for r in rows)
+
+
+def test_the_tool_is_negligible_as_an_error_and_not_as_a_mode():
+    """The section's claim in one check: the worst tip error is far under the joint's 3.76 mm, while
+    the softest mode is above the joint's and below the link's own bending."""
+    rows = bench.tool_compliance_rows()
+    joint = [r for r in bench.joint_compliance_case(stiffnesses=(1000.0,))][0]
+    link_hz = min(r["bending_hz"] for r in bench.link_bending_rows())
+    worst = max(rows, key=lambda r: r["tool_error_mm"])
+    soft = min(rows, key=lambda r: r["tool_hz"])
+    assert worst["tool_error_mm"] < 0.25 * joint["tool_error_mm"], (worst["tool_error_mm"], joint["tool_error_mm"])
+    assert joint["natural_hz"] < soft["tool_hz"] < link_hz, (soft["tool_hz"], joint["natural_hz"], link_hz)
+    assert abs(soft["tool_hz"] / joint["natural_hz"] - soft["tool_hz"] / soft["joint_hz"]) < 1e-9
+
+
+def test_the_readme_quotes_the_tool_compliance_block():
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    for line in bench.tool_compliance_markdown(bench.tool_compliance_rows()).splitlines():
+        assert line in text, line
+
 def main(argv=None):
     """Run every check, or one slice of them.
 

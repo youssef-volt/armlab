@@ -1438,6 +1438,86 @@ def belt_markdown(rows, joint_nm_per_rad: float = 1000.0, ratio: float = 50.0) -
     return "\n".join(out)
 
 
+#: the tool the compliance section sweeps: a mass at a lever arm from the flange. Both are supplied,
+#: because this package has no tool drawing - the payload elsewhere in the file is a mass added to the
+#: last link, which is the same thing only at zero lever arm
+TOOL_MASS_KG = 0.5
+TOOL_LENGTHS_M = (0.05, 0.1, 0.2)
+TOOL_STIFFNESS = (1.0e3, 1.0e4, 1.0e5, 1.0e6)
+
+#: gravity, for the tool's own moment about the flange
+GRAVITY_M_S2 = 9.81
+
+
+def tool_compliance_rows(lengths=TOOL_LENGTHS_M, stiffnesses=TOOL_STIFFNESS,
+                         mass_kg: float = TOOL_MASS_KG):
+    """What the tool's own compliance costs, which the Limits say is absent.
+
+    The Limits bound the link's bending against the joint's spring and leave the tool out. A tool is a
+    mass at a lever arm from the flange, and it hangs on whatever holds it: a gripper, a force sensor,
+    a tool changer. That is a second spring in series with the joint's, and it costs twice - statically,
+    because the tool's own weight times its arm is a moment the tool's compliance turns into an angle,
+    and dynamically, because the tool is a mass on that spring with its own mode.
+
+    Both are swept rather than asserted: no tool is specified here, so the mass is a value and the arm
+    and the stiffness are ranges. The stiffest row is the control - a rigid tool has to leave the
+    joint's numbers alone.
+
+    The joint's side of the comparison is the row this file already publishes at 1000 N m/rad, taken
+    from ``joint_compliance_case`` rather than typed in.
+    """
+    joint = [r for r in joint_compliance_case(stiffnesses=(1000.0,))][0]
+    rows = []
+    for length in lengths:
+        for k in stiffnesses:
+            j_tool = mass_kg * length ** 2
+            tip = mass_kg * GRAVITY_M_S2 * length ** 2 / k
+            rows.append({"length_m": length, "stiffness_nm_per_rad": k, "mass_kg": mass_kg,
+                         "tool_error_mm": 1000.0 * tip,
+                         "tool_error_um": 1.0e6 * tip,
+                         "against_joint": joint["tool_error_mm"] / (1000.0 * tip),
+                         "tool_hz": float(np.sqrt(k / j_tool)) / (2.0 * np.pi),
+                         "joint_hz": joint["natural_hz"],
+                         "joint_error_mm": joint["tool_error_mm"],
+                         "tool_inertia_kgm2": j_tool})
+    return rows
+
+
+def tool_compliance_markdown(rows) -> str:
+    import textwrap
+    out = ["| tool length | tool stiffness | tip error from the tool | the joint's own error against it "
+           "| the tool's mode | the joint's mode | the tool's mode against it |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f mm | %.0f N m/rad | %.1f um | %.0fx smaller | %.0f Hz | %.1f Hz | %.1fx |" % (
+            1000.0 * r["length_m"], r["stiffness_nm_per_rad"], r["tool_error_um"],
+            r["against_joint"], r["tool_hz"], r["joint_hz"], r["tool_hz"] / r["joint_hz"]))
+    out.append("")
+    soft = min(rows, key=lambda r: r["tool_hz"])
+    stiff = max(rows, key=lambda r: (r["stiffness_nm_per_rad"], r["length_m"]))
+    link_hz = min(r["bending_hz"] for r in link_bending_rows())
+    worst_tip = max(rows, key=lambda r: r["tool_error_mm"])
+    out.append(textwrap.fill(
+        "The stiffest row is the control: at %.0f N m/rad the tool moves the tip by %.1f um, which is "
+        "nothing, so anything the softer rows show is the tool and not the arithmetic. As an accuracy "
+        "term the tool is never the story - the worst row in the sweep, %.0f mm on %.0f N m/rad, is "
+        "%.0f times smaller than the %.2f mm the joint's own 1000 N m/rad spring puts there, and the "
+        "tool is the one of the two you can change by choosing a different gripper. As a dynamic term "
+        "it is the other way round: at the softest and longest it resonates at %.0f Hz, %.1f times the "
+        "joint's %.1f Hz and below the %.0f Hz the link's own bending gives, so a soft tool is a mode "
+        "between the joint spring and the structure - and it is the only mode in this file that a "
+        "gripper choice moves by a factor of a hundred. Which of the two halves matters depends on the "
+        "loop's bandwidth, which is a separate section; what is closed here is that the tool's "
+        "compliance is negligible as an error at any stiffness this sweep covers and is not negligible "
+        "as a mode at the soft end."
+        % (stiff["stiffness_nm_per_rad"], stiff["tool_error_um"], 1000.0 * worst_tip["length_m"],
+           worst_tip["stiffness_nm_per_rad"], worst_tip["against_joint"],
+           worst_tip["joint_error_mm"], soft["tool_hz"], soft["tool_hz"] / soft["joint_hz"],
+           soft["joint_hz"], link_hz), width=92))
+    return "\n".join(out)
+
+
+
 def link_bending_rows(tubes=LINK_TUBES, masses=None, wall_m: float = LINK_WALL_M,
                       modulus_pa: float = LINK_MODULUS_PA,
                       density_kg_m3: float = LINK_DENSITY_KG_M3,

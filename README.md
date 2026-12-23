@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-186%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-193%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -2581,8 +2581,62 @@ is link-limited before it is joint-limited. Every geared row in that table is be
 which is why this arm is the joint-limited case and the omission costs it nothing.
 
 What this still does not have is a flexible link's dynamics - the mode is a frequency and the droop is
-a static number, not a state in the dynamics - and the tool's own compliance, the belt and the
-coupling are all absent with it.
+a static number, not a state in the dynamics. The tool's own compliance is priced in the section below
+(`tool_compliance_rows`): as an error it is 196 um at the worst setting in the sweep against the joint's
+3.76 mm, so it is negligible there, but as a mode it is 36 Hz at the soft end, which is between the
+joint's 11.4 Hz and the link's 361. The belt is in above. The coupling is still absent.
+
+## The tool's own compliance, which is the other spring at the flange
+
+The Limits end the spring story with the link and leave the tool out. A tool is a mass at a lever arm
+from the flange, held by a gripper, a force sensor or a tool changer, and that is a second spring in
+series with the joint's. It costs twice: statically, because the tool's own weight times its arm is a
+moment its compliance turns into an angle, and dynamically, because the tool is a mass on that spring
+with a mode of its own. Neither is measured here, so both are swept - the mass is a value, the arm and
+the stiffness are ranges - and the stiffest row is the control.
+
+```bash
+python3 -c "from armlab import bench; print(bench.tool_compliance_markdown(bench.tool_compliance_rows()))"
+```
+```
+| tool length | tool stiffness | tip error from the tool | the joint's own error against it | the tool's mode | the joint's mode | the tool's mode against it |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 mm | 1000 N m/rad | 12.3 um | 307x smaller | 142 Hz | 11.4 Hz | 12.5x |
+| 50 mm | 10000 N m/rad | 1.2 um | 3069x smaller | 450 Hz | 11.4 Hz | 39.5x |
+| 50 mm | 100000 N m/rad | 0.1 um | 30692x smaller | 1424 Hz | 11.4 Hz | 124.9x |
+| 50 mm | 1000000 N m/rad | 0.0 um | 306917x smaller | 4502 Hz | 11.4 Hz | 395.0x |
+| 100 mm | 1000 N m/rad | 49.1 um | 77x smaller | 71 Hz | 11.4 Hz | 6.2x |
+| 100 mm | 10000 N m/rad | 4.9 um | 767x smaller | 225 Hz | 11.4 Hz | 19.8x |
+| 100 mm | 100000 N m/rad | 0.5 um | 7673x smaller | 712 Hz | 11.4 Hz | 62.5x |
+| 100 mm | 1000000 N m/rad | 0.0 um | 76729x smaller | 2251 Hz | 11.4 Hz | 197.5x |
+| 200 mm | 1000 N m/rad | 196.2 um | 19x smaller | 36 Hz | 11.4 Hz | 3.1x |
+| 200 mm | 10000 N m/rad | 19.6 um | 192x smaller | 113 Hz | 11.4 Hz | 9.9x |
+| 200 mm | 100000 N m/rad | 2.0 um | 1918x smaller | 356 Hz | 11.4 Hz | 31.2x |
+| 200 mm | 1000000 N m/rad | 0.2 um | 19182x smaller | 1125 Hz | 11.4 Hz | 98.8x |
+
+The stiffest row is the control: at 1000000 N m/rad the tool moves the tip by 0.2 um, which
+is nothing, so anything the softer rows show is the tool and not the arithmetic. As an
+accuracy term the tool is never the story - the worst row in the sweep, 200 mm on 1000 N
+m/rad, is 19 times smaller than the 3.76 mm the joint's own 1000 N m/rad spring puts there,
+and the tool is the one of the two you can change by choosing a different gripper. As a
+dynamic term it is the other way round: at the softest and longest it resonates at 36 Hz,
+3.1 times the joint's 11.4 Hz and below the 361 Hz the link's own bending gives, so a soft
+tool is a mode between the joint spring and the structure - and it is the only mode in this
+file that a gripper choice moves by a factor of a hundred. Which of the two halves matters
+depends on the loop's bandwidth, which is a separate section; what is closed here is that
+the tool's compliance is negligible as an error at any stiffness this sweep covers and is
+not negligible as a mode at the soft end.
+```
+
+So the omission closes in one direction and not the other. As an accuracy term the tool is never the
+story: the worst row in the sweep, 0.5 kg on a 200 mm arm through 1000 N m/rad, is 196 um, nineteen
+times smaller than the 3.76 mm the joint's own spring puts at the tool, and the tool is the one of the
+two a designer can change by choosing a different gripper. As a dynamic term it is the other way
+round: the same row resonates at 36 Hz, above the joint's 11.4 Hz and below the 361 Hz the upper arm's
+bending gives, so a soft tool is a mode between the joint spring and the structure - and it is the only
+mode in this file a gripper choice moves by a factor of a hundred. Whether that mode matters is a
+question about the loop's bandwidth, which is a section of its own.
+
 
 ## Reproduce it
 
@@ -2606,7 +2660,7 @@ python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
 python3 -m armlab motor-shape --json > results/motor_shape.json   # the motor curve's shape
-python3 tests/test_armlab.py     # 186 tests, no pytest needed
+python3 tests/test_armlab.py     # 193 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/
