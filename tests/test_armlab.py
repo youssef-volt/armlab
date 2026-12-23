@@ -1223,15 +1223,19 @@ def test_the_reach_and_stroke_sweep_takes_the_table_too():
     assert "table in the world" in md and "half extent 0.45 m" in md, md
 
 
-def test_the_page_labels_the_one_number_that_is_not_a_property_of_the_arm():
-    """The timing card is wall-clock; unlabelled it makes the page churn when bench is re-run."""
+def test_the_page_carries_no_number_that_is_not_a_property_of_the_arm():
+    """The fourth card used to be a wall-clock timing, labelled as such because unlabelled it made the
+    page churn when bench was re-run. It is a band now, so the churn is gone rather than labelled."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     page = open(os.path.join(root, "demo", "index.html"), encoding="utf-8").read()
-    assert "closed form per solve (this machine)" in page.lower(), "the timing card lost its label"
-    assert "wall-clock from whichever machine" in page, "the note under the cards is gone"
+    assert "closed form against the numeric solve" in page.lower(), "the fourth card lost its label"
+    assert "this machine" not in page.lower(), "a wall-clock figure is back on the page"
+    assert "band because a wall-clock ratio moves with the machine" in page, "the note is gone"
+    assert "milliseconds stay in the benchmark's own output and are not committed" in page
     # and the template the builder uses must be the one that carries it, not just the built page
     src = open(os.path.join(root, "tools", "build_demo.py"), encoding="utf-8").read()
-    assert "closed form per solve (this machine)" in src
+    assert "closed form against the numeric solve" in src
+    assert "closed_form_ms" not in src, "the builder reads a number the committed results do not carry"
 
 
 def test_a_table_removes_poses_the_floor_alone_calls_clear():
@@ -2199,6 +2203,20 @@ def test_the_readme_quotes_the_payload_mismatch_table():
     text = open(os.path.join(root, "README.md")).read()
     for line in bench.payload_mismatch_markdown(bench.payload_mismatch()).splitlines():
         assert line in text, line
+
+
+def test_the_demo_page_is_the_one_build_demo_writes():
+    # build_demo reads results/bench.json, and that file has the wall-clock numbers stripped, so a
+    # placeholder filled from one of them fails the build rather than printing a stale page. This is
+    # the check that says so: no marker left in the page, and the one number it takes from the
+    # committed results is the band the strip keeps.
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    page = open(os.path.join(root, "demo", "index.html")).read()
+    for marker in ("__ENGINE__", "__N__", "__POS__", "__ROT__", "__SPEEDUP__", "__MS__"):
+        assert marker not in page, marker
+    b = json.load(open(os.path.join(root, "results", "bench.json")))
+    assert b["timing"]["speedup_band"] in page
 
 
 if __name__ == "__main__":

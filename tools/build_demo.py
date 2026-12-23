@@ -52,11 +52,12 @@ under the arm are that check, not a claim.</p>
   <div class="card"><div class="k">poses solved in the benchmark</div><div class="v">__N__</div></div>
   <div class="card"><div class="k">median position error</div><div class="v">__POS__</div></div>
   <div class="card"><div class="k">worst orientation error</div><div class="v">__ROT__</div></div>
-  <div class="card"><div class="k">closed form per solve (this machine)</div><div class="v">__MS__</div></div>
+  <div class="card"><div class="k">closed form against the numeric solve</div><div class="v">__SPEEDUP__</div></div>
 </div>
-<p class="note">The first three are exact and reproducible to the last digit. The timing is
-wall-clock from whichever machine ran the benchmark, so it moves between runs and between
-machines: it is the one number on this page that is not a property of the arm.</p>
+<p class="note">All four are reproducible: the first three to the last digit, and the fourth as a
+band because a wall-clock ratio moves with the machine and with what else is running. The exact
+milliseconds stay in the benchmark's own output and are not committed, so nothing on this page is a
+number the generator cannot produce again.</p>
 
 <h2>Drag the target</h2>
 <div class="panel">
@@ -302,7 +303,7 @@ def main():
                 .replace("__N__", "{:,}".format(rt["poses"]))
                 .replace("__POS__", "%.1e m" % rt["pos_err_median_m"])
                 .replace("__ROT__", "%.1e\u00b0" % rt["rot_err_max_deg"])
-                .replace("__MS__", "%.2f ms" % b["timing"]["closed_form_ms"]))
+                .replace("__SPEEDUP__", b["timing"].get("speedup_band", "not run")))
     html = html.replace('const ARM = (typeof module !== "undefined") ? null : window.__ARM__;\n', '')
     with open(OUT, "w") as fh:
         fh.write(html)
