@@ -1307,6 +1307,69 @@ def link_second_moment_m4(outer_m: float, wall_m: float = LINK_WALL_M) -> float:
     return math.pi / 4.0 * (outer_m ** 4 - (outer_m - wall_m) ** 4)
 
 
+#: a belt between the motor and the joint. Both are supplied, like the rotor's inertia and the
+#: friction: the tensile stiffness EA of an HTD-5M belt of a plausible width, N, and the pulley radius
+#: it runs on, m. Nothing in this repository knows which belt the design has, which is why this is a
+#: sweep and not a value.
+BELT_EA_N = (2.0e4, 5.0e4, 1.0e5, 2.0e5, 5.0e5)
+BELT_RADII_M = (0.015, 0.025, 0.040)
+BELT_LENGTH_M = 0.25
+
+
+def belt_stiffness_nm_per_rad(ea_n: float, length_m: float, radius_m: float) -> float:
+    """A belt is a spring in series with the joint: ``EA / L`` along the belt, times ``r^2`` at the pulley.
+
+    The belt's own tensile stiffness is a force per unit stretch; wrapped round a pulley of radius
+    ``r``, a joint rotation ``q`` stretches it by ``r q``, so the torque it takes is
+    ``EA r^2 q / L`` and its rotational stiffness is ``EA r^2 / L``. Two springs in series is
+    ``k1 k2 / (k1 + k2)``, and the softer one carries the deflection.
+    """
+    if ea_n <= 0.0 or length_m <= 0.0 or radius_m < 0.0:
+        raise ValueError("a belt has a positive stiffness, a positive length and a radius")
+    return ea_n / length_m * radius_m ** 2
+
+
+def belt_rows(eas=BELT_EA_N, radii=BELT_RADII_M, length_m: float = BELT_LENGTH_M,
+              joint_nm_per_rad: float = 1000.0, ratio: float = 50.0,
+              rotor_kgm2: float = 1e-4) -> list[dict]:
+    """Where a belt stops being a coupling and becomes the joint's spring.
+
+    The Limits name the belt and the coupling as what is not modelled, and the honest way to put one in
+    is not to pick a stiffness: no belt is measured here and none is specified. What is swept is the
+    range an HTD-5M belt of a plausible width spans, on the pulley radii that fit this joint, against
+    the 1000 N m/rad the sections above assume the joint's own compliance to be.
+
+    The link inertia comes from the two-inertia section rather than from a second computation, so the
+    resonance below is the same mode that section reports.
+    """
+    above = two_inertia_rows(ratios=(ratio,), rotor_inertias=(rotor_kgm2,))[0]
+    jl = above["link_kgm2"]
+    jm = above["motor_kgm2"]
+    rows = []
+    for ea in eas:
+        for radius in radii:
+            k_belt = belt_stiffness_nm_per_rad(ea, length_m, radius)
+            k_series = k_belt * joint_nm_per_rad / (k_belt + joint_nm_per_rad)
+            omega = math.sqrt(k_series * (1.0 / jm + 1.0 / jl))
+            rows.append({"ea_n": ea, "radius_m": radius, "belt_nm_per_rad": k_belt,
+                         "series_nm_per_rad": k_series,
+                         "belt_share": (1.0 / k_belt) / (1.0 / k_belt + 1.0 / joint_nm_per_rad),
+                         "resonance_hz": omega / (2.0 * math.pi),
+                         "joint_only_hz": above["resonance_hz"]})
+    return rows
+
+
+def belt_markdown(rows, joint_nm_per_rad: float = 1000.0, ratio: float = 50.0) -> str:
+    out = ["| belt EA | pulley radius | the belt's stiffness | in series with the joint | the belt's share of the compliance | resonance at %.0f:1 | the joint alone |" % ratio,
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f kN | %.0f mm | %.0f N m/rad | %.0f N m/rad | %.0f%% | %.1f Hz | %.1f Hz |" % (
+            r["ea_n"] / 1e3, 1000.0 * r["radius_m"], r["belt_nm_per_rad"],
+            r["series_nm_per_rad"], 100.0 * r["belt_share"], r["resonance_hz"],
+            r["joint_only_hz"]))
+    return "\n".join(out)
+
+
 def link_bending_rows(tubes=LINK_TUBES, masses=None, wall_m: float = LINK_WALL_M,
                       modulus_pa: float = LINK_MODULUS_PA,
                       density_kg_m3: float = LINK_DENSITY_KG_M3,

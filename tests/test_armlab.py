@@ -381,6 +381,27 @@ def test_a_thicker_wall_is_a_stiffer_link_and_a_longer_one_a_softer_link():
     assert long_["bending_hz"] < 0.5 * short["bending_hz"], (short["bending_hz"], long_["bending_hz"])
 
 
+def test_a_belt_is_a_spring_in_series_and_the_softer_one_carries_the_deflection():
+    """The Limits' belt and coupling, swept rather than assumed."""
+    rows = bench.belt_rows()
+    stiff = bench.belt_rows(eas=(1e12,), radii=(0.025,))[0]
+    assert abs(stiff["resonance_hz"] / stiff["joint_only_hz"] - 1.0) < 1e-6, stiff
+    assert bench.belt_stiffness_nm_per_rad(1e5, 0.25, 0.0) == 0.0
+    assert all(0.2 < r["belt_share"] < 0.999 for r in rows), [r["belt_share"] for r in rows]
+    assert all(r["resonance_hz"] < r["joint_only_hz"] for r in rows)
+    assert rows[0]["belt_nm_per_rad"] < rows[-1]["belt_nm_per_rad"]
+    assert abs(bench.belt_stiffness_nm_per_rad(1e5, 0.25, 0.025) - 250.0) < 1e-9
+
+
+def test_the_belt_table_is_the_one_in_the_README():
+    import os
+    md = bench.belt_markdown(bench.belt_rows())
+    readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "README.md")).read()
+    assert all(line in readme for line in md.splitlines() if line.startswith("|")), \
+        "the belt table has drifted from the README"
+
+
 def test_the_joint_is_the_spring_and_the_link_is_not():
     """The Limits' last omission, bounded: the softest link is far above the joint's own 11.4 Hz."""
     rows = bench.link_bending_rows()

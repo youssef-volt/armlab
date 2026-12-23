@@ -1490,7 +1490,7 @@ table published before this section stands.
   tubes on the capsule radii give 361 Hz for the upper arm against the joint's 11.4, and
   0.0036 mm of droop at the tool against the compliance's 3.76, so the joint is the spring and
   the omission is bounded - the link's own dynamics are still absent, and so are the tool's
-  compliance, the belt and the coupling.
+  compliance and the coupling. The belt is in now (`belt_stiffness_nm_per_rad`, `belt_rows`, the section below), as a sweep rather than a value because no belt is specified here: EA from 20 to 500 kN on 15 to 40 mm pulleys is 18 to 3200 N m/rad, which is 24% to 98% of the compliance against the joint's assumed 1000 - so on any real belt the joint's spring is the second spring, and the 50:1 mode is 2.0 to 13.3 Hz rather than 15.2. Its span mode and its tension are still absent.
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there. Its per-solve
   time is wall clock, so it is printed by `armlab bench` and not committed: only the ratio against the
@@ -2440,6 +2440,55 @@ mode above it, and the two models do not agree in sign, let alone in size.
 None of this is inside the loop this repository simulates: that loop runs at 2 Hz, well under the
 11.4 Hz antiresonance, so the notch is a constraint here only for an arm asked to run faster than its
 joint - which is exactly the arm a 50:1 gearbox with a stiff joint is built to be.
+
+## The belt, which is a spring in series with the joint
+
+The two-inertia section puts the rotor behind the joint's spring, and the joint-spring section assumes
+that spring is 1000 N m/rad. Between a motor and a joint there is usually a belt, and a belt is another
+spring in series - so which of the two is the joint's compliance depends on the belt, and nothing in
+this repository knows which belt the design has. That is why this is a sweep and not a value: `EA` from
+20 to 500 kN, the span of an HTD-5M belt across the widths a small arm would use, on the pulley radii
+that fit this joint, 15 to 40 mm, over a 250 mm run.
+
+`belt_stiffness_nm_per_rad` is `EA r^2 / L`: a joint rotation `q` stretches the belt by `r q`, so the
+torque it takes is `EA r^2 q / L`. In series with the joint it is `k1 k2 / (k1 + k2)`, and the softer
+of the two carries the deflection.
+
+```bash
+python3 -c "from armlab import bench; print(bench.belt_markdown(bench.belt_rows()))"
+```
+```
+| belt EA | pulley radius | the belt's stiffness | in series with the joint | the belt's share of the compliance | resonance at 50:1 | the joint alone |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 kN | 15 mm | 18 N m/rad | 18 N m/rad | 98% | 2.0 Hz | 15.2 Hz |
+| 20 kN | 25 mm | 50 N m/rad | 48 N m/rad | 95% | 3.3 Hz | 15.2 Hz |
+| 20 kN | 40 mm | 128 N m/rad | 113 N m/rad | 89% | 5.1 Hz | 15.2 Hz |
+| 50 kN | 15 mm | 45 N m/rad | 43 N m/rad | 96% | 3.2 Hz | 15.2 Hz |
+| 50 kN | 25 mm | 125 N m/rad | 111 N m/rad | 89% | 5.1 Hz | 15.2 Hz |
+| 50 kN | 40 mm | 320 N m/rad | 242 N m/rad | 76% | 7.5 Hz | 15.2 Hz |
+| 100 kN | 15 mm | 90 N m/rad | 83 N m/rad | 92% | 4.4 Hz | 15.2 Hz |
+| 100 kN | 25 mm | 250 N m/rad | 200 N m/rad | 80% | 6.8 Hz | 15.2 Hz |
+| 100 kN | 40 mm | 640 N m/rad | 390 N m/rad | 61% | 9.5 Hz | 15.2 Hz |
+| 200 kN | 15 mm | 180 N m/rad | 153 N m/rad | 85% | 5.9 Hz | 15.2 Hz |
+| 200 kN | 25 mm | 500 N m/rad | 333 N m/rad | 67% | 8.8 Hz | 15.2 Hz |
+| 200 kN | 40 mm | 1280 N m/rad | 561 N m/rad | 44% | 11.4 Hz | 15.2 Hz |
+| 500 kN | 15 mm | 450 N m/rad | 310 N m/rad | 69% | 8.5 Hz | 15.2 Hz |
+| 500 kN | 25 mm | 1250 N m/rad | 556 N m/rad | 44% | 11.3 Hz | 15.2 Hz |
+| 500 kN | 40 mm | 3200 N m/rad | 762 N m/rad | 24% | 13.3 Hz | 15.2 Hz |
+```
+
+The answer is not the one the sections above were written under. Over the whole range the belt is the
+softer spring: its share of the compliance runs from 24% at the stiffest belt on the largest pulley to
+98% at the softest on the smallest, and the 50:1 resonance falls from the joint's own 15.2 Hz to
+between 2.0 and 13.3 Hz. A 100 kN belt on a 25 mm pulley - an ordinary small-arm choice - is
+250 N m/rad against the joint's 1000, so it takes 80% of the deflection and puts the mode at 6.8 Hz,
+less than half what the joint alone would give. The joint's own compliance is the second spring here,
+not the first.
+
+Both controls are checks: a belt stiff enough to be a rigid coupling returns the joint-only resonance
+to six digits, and a zero-radius pulley has no torque stiffness at all. What is still missing is the
+belt's own dynamics - a span mode and a tooth mesh, neither of which is here - and the tension it needs,
+which is a design question that cannot be answered without the belt.
 
 ## The link as a spring, which is the last one not modelled
 
