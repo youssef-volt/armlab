@@ -2166,5 +2166,40 @@ def test_the_readme_quotes_the_park_time_table():
         assert line in text, line
 
 
+def test_the_plant_carries_the_payload_the_controller_was_not_told_about():
+    # the parameter has to reach the plant, or the table is a table of nothing: same reference, same
+    # gains, and the only difference is what the plant is carrying
+    from armlab import bench, control
+    q0, q1 = bench.SENSITIVITY_MOVE
+    told = control.track(q0, q1, bandwidth_hz=2.0, law="computed_torque", payload_kg=0.5,
+                         plant_payload_kg=0.5, time_scale=1.0)
+    blind = control.track(q0, q1, bandwidth_hz=2.0, law="computed_torque", payload_kg=0.0,
+                          plant_payload_kg=0.5, time_scale=1.0)
+    assert blind["final_tool_error_mm"] > 10.0 * told["final_tool_error_mm"]
+    # and the default is still the plant the controller thinks it has
+    plain = control.track(q0, q1, bandwidth_hz=2.0, law="computed_torque", payload_kg=0.5,
+                          time_scale=1.0)
+    assert abs(plain["peak_tool_error_mm"] - told["peak_tool_error_mm"]) < 1e-12
+
+
+def test_what_not_knowing_a_payload_costs_is_the_difference_between_the_two_runs():
+    from armlab import bench
+    r = bench.payload_mismatch(payloads=(0.5,), laws=("computed_torque",))
+    row = r["rows"][0]
+    assert abs(row["price_mm"] - (row["blind_peak_mm"] - row["known_peak_mm"])) < 1e-9
+    # the claim the README makes: half a kilo the model never heard about is tens of millimetres at
+    # the tool, not microns, and the loop is not saturated while it happens
+    assert 50.0 < row["price_mm"] < 120.0
+    assert row["blind_torque"] < 1.0
+
+
+def test_the_readme_quotes_the_payload_mismatch_table():
+    from armlab import bench
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "README.md")).read()
+    for line in bench.payload_mismatch_markdown(bench.payload_mismatch()).splitlines():
+        assert line in text, line
+
+
 if __name__ == "__main__":
     main()

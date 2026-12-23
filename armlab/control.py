@@ -32,13 +32,20 @@ def _gains(q_ref, bandwidth_hz, zeta, payload_kg):
 
 def track(q0, q1, bandwidth_hz=20.0, zeta=1.0, payload_kg=0.0, law="pd_gravity",
           samples=401, limits=None, hz=LOOP_HZ, time_scale=1.0, encoder_counts=None,
-          derivative_filter_s=0.0):
+          derivative_filter_s=0.0, plant_payload_kg=None):
     """Follow the timed move with a closed loop and report the error at the tool.
 
     ``law`` is ``"pd_gravity"`` (PD plus the gravity term) or ``"computed_torque"`` (the full inverse
     dynamics along the reference). The reference is the trapezoidal plan from `timing.move`, sampled
     at the loop rate, and its derivatives are taken from the same analytic profile rather than by
     differentiating the samples, so the comparison is about the loop and not about numerics.
+
+    ``plant_payload_kg`` is the payload the *plant* carries, which is not the one the controller
+    believes it has: the model is wrong by that mass and the loop has to absorb the difference. It is
+    the smallest honest form of the Limits' sentence that a loop closed against its own model is not a
+    loop against a machine - the inertia, the Coriolis term and the gravity are all wrong by the same
+    mass, in the direction a feedback loop cannot see until it has already moved. ``None`` is the
+    plant the controller thinks it has, which is every other table in this module.
 
     ``derivative_filter_s`` puts a first-order filter on the measured velocity, which is what a real
     drive has between the encoder and the damping term. The encoder's velocity is a difference of two
@@ -106,8 +113,16 @@ def track(q0, q1, bandwidth_hz=20.0, zeta=1.0, payload_kg=0.0, law="pd_gravity",
         tau = np.clip(tau, -limits, limits)
         peak_use = max(peak_use, float(np.max(np.abs(tau) / limits)))
         errs.append(float(np.linalg.norm(rb.forward(q_ref)[:3, 3] - rb.forward(q)[:3, 3])))
-        # plant: the same equations the inverse dynamics solves, at the same state
-        qdd = np.linalg.solve(M, tau - C - G)
+        # plant: the same equations the inverse dynamics solves, at the same state - unless the
+        # plant is carrying a payload the controller has not been told about, in which case its
+        # inertia, its Coriolis term and its gravity are all that mass's
+        if plant_payload_kg is None:
+            qdd = np.linalg.solve(M, tau - C - G)
+        else:
+            M_p = dynamics.inertia_matrix(q, payload_kg=plant_payload_kg)
+            C_p = dynamics.coriolis(q, qd, payload_kg=plant_payload_kg)
+            G_p = dynamics.potential_gradient(q, payload_kg=plant_payload_kg)
+            qdd = np.linalg.solve(M_p, tau - C_p - G_p)
         qd = qd + qdd * dt
         q = q + qd * dt
         if rad_per_count is not None:

@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-182%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-185%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1388,7 +1388,7 @@ table published before this section stands.
   torque, both assumed, and on the move above a 50:1 gearbox with a 0.0001 kg m^2 rotor takes it from
   1.66 to 2.33 times the speed-limited time while an 85% mesh cannot be paid for at any pace. There
   is still no thermal limit in the dynamics itself - `thermal` prices it separately, with both constants
-  assumed - the controller section closes a loop but only against this same model, and the friction terms are not measured either.
+  assumed - the controller section closes a loop but only against this same model, and the friction terms are not measured either. The mismatch is priced in its own section (`bench.payload_mismatch`): a payload the controller has not been told about, 0.5 kg, moves the tool 175 mm further from the plan under PD with gravity and 84 mm under computed torque, and the torque usage goes down rather than up because an arm that is drooping never reaches the pose the plan assumes. A model-based law is only as good as its mass estimate, and the estimate is a control parameter rather than a CAD detail.
   A move that fits is not yet a move a real drive can track.
 - **The inertias are as assumed as the masses, and the section above prices how much that matters.**
   Each link is a slender rod of its own length about its centre of mass, and the two wrist bodies are
@@ -2131,6 +2131,53 @@ the exact loop already sits at 100% of its torque limit, so every row of an enco
 the encoder.
 
 
+### When the arm is carrying something the model does not know about
+
+The Limits' sentence is that the controller closes a loop but only against this same model: the plant
+in every tracking table above is the equations the gains were computed from, so the loop is being
+asked to follow a plan on the arm that wrote it. That is the smallest step off it, and it is one a
+cell takes every time a tool is picked up after the gains were set, a cable's mass is left out of the
+CAD, or the part is not the one that was modelled: the plant carries a payload, the controller
+believes it carries none. The inertia, the Coriolis term and the gravity are all wrong by that mass,
+in the direction a feedback loop cannot see until it has already moved.
+
+```bash
+python3 -c "from armlab import bench; print(bench.payload_mismatch_markdown(bench.payload_mismatch()))"
+```
+```
+| payload on the plant | law | peak error, model matches | peak error, model blind | what not knowing costs | peak torque, blind |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 0.50 kg | pd gravity | 33.56 mm | 208.37 mm | +174.81 mm | 71% |
+| 0.50 kg | computed torque | 0.87 mm | 84.94 mm | +84.08 mm | 75% |
+| 1.00 kg | pd gravity | 33.65 mm | 346.10 mm | +312.45 mm | 100% |
+| 1.00 kg | computed torque | 5.84 mm | 258.68 mm | +252.84 mm | 94% |
+```
+
+Each payload is run twice: once with the controller told, so its model matches the plant and the row
+is the control, and once blind. The control column is what that loop does on that load when it knows
+about it, which is not zero - at 2 Hz the PD loop is gain-limited at 33.56 mm whether or not it has
+been told, and that is the encoder section's loop, run for the same reason it runs there: at 10 Hz
+this plan is already against its torque limit and the mismatch would hide behind the saturation.
+
+What not knowing costs is the difference. Half a kilo the model never heard about moves the tool
+175 mm further from the plan under PD with gravity feedforward and 84 mm under computed torque: the
+wrong gravity term is a standing torque error, the loop answers it with a standing position error,
+and it does not go away with time because nothing in the loop knows the mass is there. Doubling it to
+a kilo doubles the price, 312 mm and 253 mm, and at that load the blind loops are at 94% and 100% of
+their torque limits, so the last row is partly saturation and partly droop.
+
+The torque column is the part worth reading twice. It goes *down*, 75% to 71%, when the model is
+wrong at half a kilo, because an arm that is drooping never reaches the pose the plan assumes and the
+torque needed there is lower. A position error that costs nothing in torque is invisible to a torque
+check, which is why a move can fit its limits and still not be followed.
+
+Two things this does not change. The masses are still assumed, and the mass-sensitivity table above
+still holds: the plan is insensitive to them up to 2.4x, and the loop is not - a factor the timing
+never notices is a quarter of a metre at the tool. And computed torque is still worth having when it
+is wrong: blind at half a kilo it is 2.5 times better than PD with gravity, 85 mm against 208 mm. The
+0.87 mm in the control column is the floor, not the accuracy, and the table says how far the floor
+falls when the model it inverts is off by a mass a hand can pick up.
+
 ## Interpolation: the other fix, and it is a different one
 
 The filter is a fix to the differentiator. Interpolation is a fix to the thing being differentiated: a
@@ -2470,7 +2517,7 @@ python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
 python3 -m armlab motor-shape --json > results/motor_shape.json   # the motor curve's shape
-python3 tests/test_armlab.py     # 182 tests, no pytest needed
+python3 tests/test_armlab.py     # 185 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

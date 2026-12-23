@@ -1373,5 +1373,70 @@ def link_bending_markdown(rows) -> str:
     return "\n".join(out)
 
 
+
+#: payloads the plant carries but the controller was never told about, kg
+MISMATCH_PAYLOADS = (0.5, 1.0)
+#: bandwidth the mismatch sweep runs at, Hz. 2 Hz, the same loop the encoder section runs, and for the
+#: same reason: at 10 Hz this plan is already against the torque limit, so every row would read 100%
+#: and the mismatch would be hidden behind the saturation.
+MISMATCH_BANDWIDTH_HZ = 2.0
+
+
+def payload_mismatch(move=SENSITIVITY_MOVE, payloads=MISMATCH_PAYLOADS,
+                     bandwidth_hz=MISMATCH_BANDWIDTH_HZ, laws=("pd_gravity", "computed_torque"),
+                     payload_kg=0.0, pace=1.0):
+    """What the loop does when the arm is carrying something the model does not know about.
+
+    The Limits' sentence is that the controller section closes a loop but only against this same
+    model: the plant in every table above is the equations the gains were computed from, so the loop
+    is being asked to track a reference on the arm that wrote it. This is the smallest honest step off
+    that: the plant carries a payload, the controller believes it carries none. Inertia, Coriolis and
+    gravity are all wrong by that mass, which is the shape of a real mismatch - a tool picked up after
+    the gains were set, a cable's mass, a part that is not the one in the CAD.
+
+    Each payload is run twice: once with the controller told (its model matches the plant, so the row
+    is the control) and once with the controller blind. The difference between the two columns is the
+    price of not knowing, separated from the price of the mass itself. The pace is set on the bare arm
+    for both, so the same plan is run at every row and ``peak_torque_usage`` says when the plan has
+    stopped being the question: a row above 1 is the drive saturating against a load it was not paced
+    for, not the loop's tracking error.
+    """
+    from . import control
+    q0, q1 = move
+    ts = dynamics.time_scale_for_torque(q0, q1, payload_kg=payload_kg, samples=51)["scale"]
+    if ts is None:
+        raise ValueError("this move does not fit the torque limits at any pace this sweeps")
+    ts = float(ts) * float(pace)
+    rows = []
+    for p in payloads:
+        for law in laws:
+            known = control.track(q0, q1, bandwidth_hz=bandwidth_hz, law=law, payload_kg=p,
+                                  plant_payload_kg=p, time_scale=ts)
+            blind = control.track(q0, q1, bandwidth_hz=bandwidth_hz, law=law, payload_kg=0.0,
+                                  plant_payload_kg=p, time_scale=ts)
+            rows.append({"plant_payload_kg": float(p), "law": law,
+                         "known_peak_mm": known["peak_tool_error_mm"],
+                         "known_rms_mm": known["rms_tool_error_mm"],
+                         "known_final_mm": known["final_tool_error_mm"],
+                         "known_torque": known["peak_torque_usage"],
+                         "blind_peak_mm": blind["peak_tool_error_mm"],
+                         "blind_rms_mm": blind["rms_tool_error_mm"],
+                         "blind_final_mm": blind["final_tool_error_mm"],
+                         "blind_torque": blind["peak_torque_usage"],
+                         "price_mm": blind["peak_tool_error_mm"] - known["peak_tool_error_mm"]})
+    return {"rows": rows, "time_scale": float(ts), "bandwidth_hz": bandwidth_hz,
+            "move": [[float(v) for v in q0], [float(v) for v in q1]]}
+
+
+def payload_mismatch_markdown(rep) -> str:
+    lines = ["| payload on the plant | law | peak error, model matches | peak error, model blind | what not knowing costs | peak torque, blind |",
+             "| ---: | --- | ---: | ---: | ---: | ---: |"]
+    for r in rep["rows"]:
+        lines.append("| %.2f kg | %s | %.2f mm | %.2f mm | %+.2f mm | %.0f%% |" % (
+            r["plant_payload_kg"], r["law"].replace("_", " "), r["known_peak_mm"],
+            r["blind_peak_mm"], r["price_mm"], 100.0 * r["blind_torque"]))
+    return "\n".join(lines)
+
+
 if __name__ == '__main__':
     main()
