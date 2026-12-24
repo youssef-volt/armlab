@@ -46,7 +46,7 @@ def _u2_profile(taus, limits):
     return a ** 2
 
 
-def duty_floor_rows(q0, q1, payloads=(0.0, 0.5, 1.0, 1.5, 2.0), limits=None, samples=41,
+def duty_floor_rows(q0, q1, payloads=(0.0, 0.5, 1.0, 1.5, 2.0), limits=None, samples=641,
                     vmax=None, amax=None):
     """Whether slowing the move can buy a duty cycle at all, and where the floor is.
 
@@ -61,6 +61,13 @@ def duty_floor_rows(q0, q1, payloads=(0.0, 0.5, 1.0, 1.5, 2.0), limits=None, sam
     The holding floor is measured rather than argued: the same trajectory run at a speed so low the
     inertial torque is nothing, which leaves the gravity torque on its own. The control is the first
     row's timed RMS, which has to be the thermal section's own number for this move at no payload.
+
+    ``samples`` is 641 rather than the 41 the other tables use because the duty is an integral of a
+    torque profile with kinks in it, and at 41 points it has not converged: the no-payload duty reads
+    7.109 at 41, 7.095 at 81, 7.088 at 161, 7.085 at 321, 7.083 at 641 and 7.083 at 1281. Two decimal
+    places is what the table quotes and 641 is where the second of them stops moving; a check holds
+    the value at twice the sample count to 0.05%, which is what makes the quoted number a number the
+    code produces rather than a number this machine produced.
     """
     from . import timing
     vmax = timing.VMAX if vmax is None else np.asarray(vmax, dtype=float)

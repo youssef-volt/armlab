@@ -400,6 +400,46 @@ def test_the_readme_quotes_the_two_inertia_table():
             assert line in text, line
 
 
+def test_the_arm_s_modes_with_the_inertia_matrix_diagonal_are_the_per_joint_numbers():
+    """The control: the diagonal assembly is the per-joint model, so it has to return its numbers."""
+    import numpy as np
+    rows = bench.arm_mode_rows()
+    assert len(rows) == 6, rows                       # six joints, six flexible modes
+    q0 = np.asarray(bench.SENSITIVITY_MOVE[0], dtype=float)
+    link = dynamics.inertia_matrix(q0)
+    motor = 50.0 * 50.0 * 1e-4
+    jl = np.diag(link)
+    # joint 1's motor is bolted to the pedestal, so its mode is the antiresonance; the other five
+    # stators ride on the arm and each pair gives the resonance sqrt(K (1/Jm + 1/Jl))
+    want = sorted([math.sqrt(1000.0 / jl[0]) / (2.0 * math.pi)]
+                  + [math.sqrt(1000.0 * (1.0 / motor + 1.0 / j)) / (2.0 * math.pi)
+                     for j in jl[1:]])
+    got = sorted(r["diagonal_hz"] for r in rows)
+    assert all(abs(a - b) < 1e-9 for a, b in zip(got, want)), (got, want)
+    # the lowest two are the pair the two-inertia section prints, at its own pose
+    two = bench.two_inertia_rows()
+    geared = [r for r in two if r["ratio"] == 50.0 and abs(r["rotor_kgm2"] - 1e-4) < 1e-15][0]
+    assert abs(got[0] - geared["antiresonance_hz"]) < 0.05, (got[0], geared["antiresonance_hz"])
+    assert abs(got[1] - geared["resonance_hz"]) < 0.05, (got[1], geared["resonance_hz"])
+
+
+def test_the_coupling_moves_the_third_mode_and_leaves_the_first_two_alone():
+    rows = bench.arm_mode_rows()
+    by_mode = {r["mode"]: r for r in rows}
+    assert abs(by_mode[1]["shift_pct"]) < 0.1, by_mode[1]
+    assert -10.0 < by_mode[2]["shift_pct"] < 0.0, by_mode[2]
+    assert by_mode[3]["shift_pct"] > 50.0, by_mode[3]
+    assert all(r["arm_hz"] > 0.0 for r in rows)
+
+
+def test_the_readme_quotes_the_arm_mode_table():
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    for line in bench.arm_mode_markdown(bench.arm_mode_rows()).splitlines():
+        if line.startswith("|"):
+            assert line in text, line
+
+
 def test_a_link_is_a_tube_and_its_second_moment_is_pi_over_four_ro_fourth_minus_ri_fourth():
     got = bench.link_second_moment_m4(0.045, 0.002)
     want = math.pi / 4.0 * (0.045 ** 4 - 0.043 ** 4)
@@ -2325,6 +2365,23 @@ def test_the_readme_quotes_the_duty_floor_table():
     for line in md.splitlines():
         if line.startswith("|"):
             assert line in readme, line
+
+
+def test_the_duty_floor_has_converged_in_the_sample_count():
+    """The table quotes two decimals, so the integral behind it has to stop moving at that size.
+
+    At the 41 samples the other tables use, the no-payload duty reads 7.109 and at 641 it reads
+    7.083: the second decimal is the sample count, not the answer. This holds the default to twice
+    its own sample count, which is the check that would have caught the table being quoted from a
+    mesh that had not converged.
+    """
+    import numpy as np
+    from armlab import thermal
+    q0 = np.zeros(6)
+    q1 = np.array([0.6, -0.5, 0.7, 0.4, -0.3, 0.5])
+    one = thermal.duty_floor_rows(q0, q1, payloads=(0.0,))[0]["duty_timed"]
+    two = thermal.duty_floor_rows(q0, q1, payloads=(0.0,), samples=1282)[0]["duty_timed"]
+    assert abs(one - two) / two < 5e-4, (one, two)
 
 
 def test_the_demo_page_is_the_one_build_demo_writes():

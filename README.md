@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-196%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-200%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1386,14 +1386,14 @@ python3 -m armlab thermal --duty-floor
 ```
 | payload | RMS at the timed move | peak | duty it allows | RMS holding it still | the duty that floor allows | what slowing the move buys |
 | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 0.0 kg | 38% | 46% | 7.09 | 36% | 7.60 | 1.1x |
-| 0.5 kg | 61% | 74% | 2.72 | 58% | 2.93 | 1.1x |
+| 0.0 kg | 38% | 46% | 7.08 | 36% | 7.60 | 1.1x |
+| 0.5 kg | 61% | 74% | 2.71 | 58% | 2.93 | 1.1x |
 | 1.0 kg | 84% | 103% | 1.42 | 80% | 1.54 | 1.1x |
 | 1.5 kg | 107% | 131% | 0.87 | 103% | 0.95 | 1.1x |
-| 2.0 kg | 130% | 159% | 0.59 | 125% | 0.64 | 1.1x |
+| 2.0 kg | 130% | 160% | 0.59 | 125% | 0.64 | 1.1x |
 
 The first row is the control: at no payload the timed move's RMS is 38%, which is the
-thermal section's own number for this move, and it allows a duty of 7.09 - the move is not
+thermal section's own number for this move, and it allows a duty of 7.08 - the move is not
 the problem. Slowing the move helps only where the acceleration is what breaks the limit. It
 is not, at any payload in this table: holding the arm and its load still is 36% of the joint
 limit at no payload and 125% at 2.0 kg, so the duty a very slow move allows is 0.64 at 2.0
@@ -1536,8 +1536,10 @@ speed - and the park search above is the pose half of that.
   50:1 and is wrong in sign. A flexible link is priced now (`link_bending_rows`, the section below): the links as aluminium
   tubes on the capsule radii give 361 Hz for the upper arm against the joint's 11.4, and
   0.0036 mm of droop at the tool against the compliance's 3.76, so the joint is the spring and
-  the omission is bounded - the link's own dynamics are still absent, and so are the tool's
-  compliance and the coupling. The belt is in now (`belt_stiffness_nm_per_rad`, `belt_rows`, the section below), as a sweep rather than a value because no belt is specified here: EA from 20 to 500 kN on 15 to 40 mm pulleys is 18 to 3200 N m/rad, which is 24% to 98% of the compliance against the joint's assumed 1000 - so on any real belt the joint's spring is the second spring, and the 50:1 mode is 2.0 to 13.3 Hz rather than 15.2. Its span mode is in now (`belt_span_hz`, `belt_span_rows`, the section below): a span is a string, and from a slack 30 N to the 480 N the joint's rated torque gives through a 25 mm pulley its mode runs 49 to 392 Hz, which is 4 to 34 times the joint's 11.4 Hz - so a tensioned belt is a spring and the section above is the whole story, while a slack one is where the string mode gets within a factor of four. The tension is supplied rather than set by an installation, and a belt's own damping is not here.
+  the omission is bounded - the link's own bending is not in the arm's mode
+  assembly either, and neither is the tool's compliance; the coupling is (the section below computes
+  the arm's own modes as a flexible-joint chain, and they are not the per-joint numbers: 30.72 Hz on
+  its own is 71.80 Hz in the arm). The belt is in now (`belt_stiffness_nm_per_rad`, `belt_rows`, the section below), as a sweep rather than a value because no belt is specified here: EA from 20 to 500 kN on 15 to 40 mm pulleys is 18 to 3200 N m/rad, which is 24% to 98% of the compliance against the joint's assumed 1000 - so on any real belt the joint's spring is the second spring, and the 50:1 mode is 2.0 to 13.3 Hz rather than 15.2. Its span mode is in now (`belt_span_hz`, `belt_span_rows`, the section below): a span is a string, and from a slack 30 N to the 480 N the joint's rated torque gives through a 25 mm pulley its mode runs 49 to 392 Hz, which is 4 to 34 times the joint's 11.4 Hz - so a tensioned belt is a spring and the section above is the whole story, while a slack one is where the string mode gets within a factor of four. The tension is supplied rather than set by an installation, and a belt's own damping is not here.
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
   not about damped least squares in general. That is why the restarts column is there. Its per-solve
   time is wall clock, so it is printed by `armlab bench` and not committed: only the ratio against the
@@ -2685,6 +2687,58 @@ mode in this file a gripper choice moves by a factor of a hundred. Whether that 
 question about the loop's bandwidth, which is a section of its own.
 
 
+## The arm's own modes, which are not the joints' modes one at a time
+
+The Limits say the coupling is still absent. The sections above price the joint's spring on its own
+and the link's bending on its own, and each gives a number: 11.4 Hz of antiresonance and 15.2 Hz of
+resonance at 50:1, 361 Hz for the upper arm's bending, 36 Hz for a soft tool. None of them is a mode
+of the arm. A flexible-joint arm is a chain of springs between six motor inertias and six links, and
+its modes are the eigenvalues of that chain - the arm's inertia matrix has off-diagonal terms, and
+they couple every joint to every other one.
+
+```bash
+python3 -c "from armlab import bench; print(bench.arm_mode_markdown(bench.arm_mode_rows()))"
+```
+```
+| mode | the arm's own mode | the same assembly with the inertia matrix diagonal | the coupling moves it by |
+| ---: | ---: | ---: | ---: |
+| 1 | 11.41 Hz | 11.41 Hz | -0.0% |
+| 2 | 14.71 Hz | 15.20 Hz | -3.3% |
+| 3 | 71.80 Hz | 30.72 Hz | +133.8% |
+| 4 | 202.80 Hz | 196.76 Hz | +3.1% |
+| 5 | 416.85 Hz | 419.53 Hz | -0.6% |
+| 6 | 1343.69 Hz | 1258.27 Hz | +6.8% |
+```
+
+The second column is the control, and it is the per-joint model: the same assembly with the arm's
+inertia matrix replaced by its diagonal is six independent single-joint problems, and it returns
+exactly the numbers the other sections print - 11.41 Hz of antiresonance, 15.20 Hz of resonance,
+then 30.72, 196.76, 419.53 and 1258.27 Hz, which are joints 3, 5, 4 and 6 each against its own
+inertia. So the column is what the file used to be able to say, and the first column is the arm.
+
+The lowest row is a correction to the table above as well as to the coupling. Joint 1's stator is
+bolted to the pedestal, so its motor cannot move and its mode is the antiresonance, 11.41 Hz - the
+15.2 Hz resonance the two-inertia section prints for it is a mode of nothing, because it needs that
+motor to move. Joints 2 to 6 have their stators on the arm, which does move, so their resonances are
+real and they are the rows above 15 Hz.
+
+What the coupling is worth depends entirely on which mode. The lowest two barely move: 11.41 Hz is
+the motors standing still and is unchanged to the digit, and 15.20 becomes 14.71, 3.3% lower. The
+third is a different number: 30.72 Hz on its own becomes 71.80 Hz, 2.3 times higher, because a motion
+that looks like joint 3 alone in the per-joint model drags the wrist through the coupled inertia and
+is resisted by it. A loop whose bandwidth sits between those two numbers is inside a mode the
+per-joint table does not show, and the per-joint table is what a designer reading this file would
+have used.
+
+What it does not do. This is a linear eigenproblem at one pose, with no gravity, no damping and no
+controller - the same idealisation the two-inertia section works in, so the numbers are comparable to
+it and not to a measured frequency response. Five of the assembly's eleven modes come out at zero and
+are not reported: they are the distal links swinging about their own axes with every spring
+undeflected, which is a free motion of a serial arm and is what the controller and gravity are for.
+The pose matters, since the inertia matrix is a function of it; the design move's start is used
+because it is the pose the other tables in this file use.
+
+
 ## Reproduce it
 
 ```bash
@@ -2707,7 +2761,7 @@ python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
 python3 -m armlab motor-shape --json > results/motor_shape.json   # the motor curve's shape
-python3 tests/test_armlab.py     # 196 tests, no pytest needed
+python3 tests/test_armlab.py     # 200 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

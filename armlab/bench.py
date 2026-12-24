@@ -1585,6 +1585,80 @@ def link_bending_markdown(rows) -> str:
 
 
 
+
+#: gear ratios the arm's own modes are computed at
+ARM_MODE_RATIOS = (10.0, 50.0, 100.0)
+
+
+def _flexible_joint_modes(link_inertia, motor_kgm2: float, stiffness_nm_per_rad: float,
+                          diagonal_only: bool = False):
+    """The flexible modes of the whole arm as a flexible-joint chain, in Hz, ascending.
+
+    ``link_inertia`` is the arm's own joint-space inertia at a pose, so the assembly is
+    ``M = diag(Jm) + link inertia`` over the two sets of coordinates and ``K`` is the joint springs
+    between each motor and its link. Joint 1's stator is bolted to the pedestal, so its motor is not a
+    coordinate - which leaves five rigid-body modes, one per free joint, where a distal link swings
+    about its own axis with its spring undeflected. Those are real and are not modes of interest; the
+    six that remain are the arm's.
+    """
+    n = link_inertia.shape[0]
+    m = n - 1
+    size = m + n
+    M = np.zeros((size, size))
+    K = np.zeros((size, size))
+    for i in range(m):
+        M[i, i] = motor_kgm2
+    M[m:, m:] = np.diag(np.diag(link_inertia)) if diagonal_only else link_inertia
+    for i in range(n):
+        K[m + i, m + i] += stiffness_nm_per_rad
+        if i == 0:
+            continue
+        K[i - 1, i - 1] += stiffness_nm_per_rad
+        K[i - 1, m + i] -= stiffness_nm_per_rad
+        K[m + i, i - 1] -= stiffness_nm_per_rad
+    w2 = np.sort(np.real(np.linalg.eigvals(np.linalg.solve(M, K))))
+    hz = np.sqrt(np.maximum(w2, 0.0)) / (2.0 * math.pi)
+    # the rigid-body modes come out at machine zero; they are the five free joints
+    return hz[hz > 1e-6 * max(hz.max(), 1.0)]
+
+
+def arm_mode_rows(move=None, stiffness_nm_per_rad: float = 1000.0, ratio: float = 50.0,
+                  rotor_kgm2: float = 1e-4, payload_kg: float = 0.0) -> list[dict]:
+    """The arm's own modes, beside the per-joint numbers the two-inertia section prints.
+
+    The Limits say the coupling is still absent, and the sections either side of this one price the
+    joint's spring and the link's bending one at a time. A flexible-joint arm is a chain of springs
+    between the motor inertias and the links, and its modes are the eigenvalues of that chain, not one
+    number per joint: the off-diagonal terms of the arm's inertia matrix couple the joints, and the
+    same assembly with that matrix diagonalised is exactly the model the per-joint numbers imply. So
+    the diagonal rows are the control - they have to reproduce the antiresonances and resonances the
+    other section prints - and the difference between the two is the coupling.
+    """
+    if move is None:
+        move = SENSITIVITY_MOVE
+    q0 = np.asarray(move[0], dtype=float)
+    link = dynamics.inertia_matrix(q0, payload_kg=payload_kg)
+    motor = ratio * ratio * rotor_kgm2
+    full = _flexible_joint_modes(link, motor, stiffness_nm_per_rad)
+    diag = _flexible_joint_modes(link, motor, stiffness_nm_per_rad, diagonal_only=True)
+    per_joint = np.sqrt(stiffness_nm_per_rad * (1.0 / motor + 1.0 / np.diag(link))) / (2.0 * math.pi)
+    rows = []
+    for i, (f, d) in enumerate(zip(full, diag)):
+        rows.append({"mode": i + 1, "arm_hz": float(f), "diagonal_hz": float(d),
+                     "shift_pct": 100.0 * (float(f) / float(d) - 1.0),
+                     "ratio": ratio, "motor_kgm2": motor})
+    return rows
+
+
+def arm_mode_markdown(rows) -> str:
+    import textwrap
+    out = ["| mode | the arm's own mode | the same assembly with the inertia matrix diagonal | the coupling moves it by |",
+           "| ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %d | %.2f Hz | %.2f Hz | %+.1f%% |" % (
+            r["mode"], r["arm_hz"], r["diagonal_hz"], r["shift_pct"]))
+    return "\n".join(out)
+
 #: payloads the plant carries but the controller was never told about, kg
 MISMATCH_PAYLOADS = (0.5, 1.0)
 #: bandwidth the mismatch sweep runs at, Hz. 2 Hz, the same loop the encoder section runs, and for the
