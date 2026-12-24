@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-193%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-196%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1367,6 +1367,50 @@ percent of the move time at fixed endpoints, and the honest statement about the 
 curve, and the time it reports is a number about that curve. The default is still the line, so every
 table published before this section stands.
 
+### Whether slowing the move can buy a duty cycle at all
+
+The thermal sections answer how often this move may run. The planner's question is the other
+direction - a task needs a duty cycle, so how slow does the move have to be - and the Limits say it is
+not answered: "there is still no thermal limit in the dynamics itself". It is answerable, and the
+answer is mostly no, for a reason that is in the torque's two halves. The inertial part falls as the
+square of the speed; the gravity part does not fall at all. A move run arbitrarily slowly still holds
+the payload up, so the mean square has a floor and the duty cycle has a ceiling that no amount of
+slowing reaches.
+
+The floor is measured rather than argued: the same trajectory run at a speed so low the inertial
+torque is nothing, which leaves the gravity torque on its own.
+
+```bash
+python3 -m armlab thermal --duty-floor
+```
+```
+| payload | RMS at the timed move | peak | duty it allows | RMS holding it still | the duty that floor allows | what slowing the move buys |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 0.0 kg | 38% | 46% | 7.09 | 36% | 7.60 | 1.1x |
+| 0.5 kg | 61% | 74% | 2.72 | 58% | 2.93 | 1.1x |
+| 1.0 kg | 84% | 103% | 1.42 | 80% | 1.54 | 1.1x |
+| 1.5 kg | 107% | 131% | 0.87 | 103% | 0.95 | 1.1x |
+| 2.0 kg | 130% | 159% | 0.59 | 125% | 0.64 | 1.1x |
+
+The first row is the control: at no payload the timed move's RMS is 38%, which is the
+thermal section's own number for this move, and it allows a duty of 7.09 - the move is not
+the problem. Slowing the move helps only where the acceleration is what breaks the limit. It
+is not, at any payload in this table: holding the arm and its load still is 36% of the joint
+limit at no payload and 125% at 2.0 kg, so the duty a very slow move allows is 0.64 at 2.0
+kg against 0.59 for the timed one - the planner can buy 1.1 times the duty by making the
+move infinitely slow, and no more. That is the thermal limit the dynamics cannot have: a
+payload the arm can only just hold has no duty cycle that makes it continuous, because the
+torque is the weight and the weight does not care how fast the arm moves.
+```
+
+The first row is the control, and it ties this table to the one above: at no payload the timed move's
+RMS is 38%, which is the thermal section's own number for the same move. Slowing it buys 1.1 times the
+duty and no more. Every payload in the table behaves the same way, and at 1.5 kg and above the ceiling
+is below 1.0, which is the whole finding: a payload the arm can only just hold has no duty cycle that
+makes it continuous, because the torque that breaks the limit is the weight and the weight does not
+care how fast the arm moves. What a planner can do about it is change the pose or the payload, not the
+speed - and the park search above is the pose half of that.
+
 ## Limits
 
 - **Geometry, not hardware.** Link lengths are round numbers in the range of a small industrial arm.
@@ -1386,9 +1430,12 @@ table published before this section stands.
   that curve rather than a floor. The gearbox is a knob rather than an absence: `armlab gearbox` puts the
   rotor's inertia through the reduction (N^2 on the diagonal) and the mesh's efficiency into the
   torque, both assumed, and on the move above a 50:1 gearbox with a 0.0001 kg m^2 rotor takes it from
-  1.66 to 2.33 times the speed-limited time while an 85% mesh cannot be paid for at any pace. There
-  is still no thermal limit in the dynamics itself - `thermal` prices it separately, with both constants
-  assumed - the controller section closes a loop but only against this same model, and the friction terms are not measured either. The mismatch is priced in its own section (`bench.payload_mismatch`): a payload the controller has not been told about, 0.5 kg, moves the tool 175 mm further from the plan under PD with gravity and 84 mm under computed torque, and the torque usage goes down rather than up because an arm that is drooping never reaches the pose the plan assumes. A model-based law is only as good as its mass estimate, and the estimate is a control parameter rather than a CAD detail.
+  1.66 to 2.33 times the speed-limited time while an 85% mesh cannot be paid for at any pace. The
+  thermal limit is now a statement about the move as well as about its repetition (`duty_floor_rows`,
+  `armlab thermal --duty-floor`, the section above): slowing a move buys 1.1 times the duty at best,
+  because the torque that breaks the limit is the payload's weight rather than its acceleration, so a
+  payload at 1.5 kg and above has no duty cycle that makes it continuous. `thermal` still prices it
+  separately from the dynamics, with both constants assumed - the controller section closes a loop but only against this same model, and the friction terms are not measured either. The mismatch is priced in its own section (`bench.payload_mismatch`): a payload the controller has not been told about, 0.5 kg, moves the tool 175 mm further from the plan under PD with gravity and 84 mm under computed torque, and the torque usage goes down rather than up because an arm that is drooping never reaches the pose the plan assumes. A model-based law is only as good as its mass estimate, and the estimate is a control parameter rather than a CAD detail.
   A move that fits is not yet a move a real drive can track.
 - **The inertias are as assumed as the masses, and the section above prices how much that matters.**
   Each link is a slender rod of its own length about its centre of mass, and the two wrist bodies are
@@ -2660,7 +2707,7 @@ python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
 python3 -m armlab motor-shape --json > results/motor_shape.json   # the motor curve's shape
-python3 tests/test_armlab.py     # 193 tests, no pytest needed
+python3 tests/test_armlab.py     # 196 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

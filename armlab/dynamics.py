@@ -418,7 +418,7 @@ def time_scale_for_torque(q0, q1, payload_kg=0.0, limits=None, samples=101,
 
 
 def torque_along_move(q0, q1, samples=101, payload_kg=0.0, limits=None, motor=None,
-                      friction=None):
+                      friction=None, vmax=None, amax=None):
     """Peak torque on every joint along a rest-to-rest move, against the joint limits.
 
     The trajectory is the trapezoidal one from `timing.move`, differentiated numerically for
@@ -428,7 +428,7 @@ def torque_along_move(q0, q1, samples=101, payload_kg=0.0, limits=None, motor=No
     """
     from . import timing
     limits = TORQUE_LIMITS if limits is None else np.asarray(limits, dtype=float)
-    mv = timing.move(q0, q1, samples=samples)
+    mv = timing.move(q0, q1, vmax=vmax, amax=amax, samples=samples)
     ts = np.asarray(mv["t"], dtype=float)
     qs = np.asarray(mv["q"], dtype=float)
     if len(ts) < 3:

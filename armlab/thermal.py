@@ -46,6 +46,84 @@ def _u2_profile(taus, limits):
     return a ** 2
 
 
+def duty_floor_rows(q0, q1, payloads=(0.0, 0.5, 1.0, 1.5, 2.0), limits=None, samples=41,
+                    vmax=None, amax=None):
+    """Whether slowing the move can buy a duty cycle at all, and where the floor is.
+
+    The Limits say "there is still no thermal limit in the dynamics itself - `thermal` prices it
+    separately". The thermal section answers how often this move may run; the planner's question is
+    the other direction, how slow the move has to be to run at the duty the task needs. The answer is
+    usually *it cannot be made slow enough*, and the reason is in the torque's two halves: the
+    inertial part falls as the square of the speed and the gravity part does not fall at all. A move
+    run arbitrarily slowly still holds the payload up, so the mean square has a floor and the duty
+    cycle has a ceiling that no amount of slowing reaches.
+
+    The holding floor is measured rather than argued: the same trajectory run at a speed so low the
+    inertial torque is nothing, which leaves the gravity torque on its own. The control is the first
+    row's timed RMS, which has to be the thermal section's own number for this move at no payload.
+    """
+    from . import timing
+    vmax = timing.VMAX if vmax is None else np.asarray(vmax, dtype=float)
+    amax = timing.AMAX if amax is None else np.asarray(amax, dtype=float)
+    rows = []
+    for payload in payloads:
+        timed = dynamics.torque_along_move(q0, q1, samples=samples, payload_kg=payload,
+                                           limits=limits, vmax=vmax, amax=amax)
+        held = dynamics.torque_along_move(q0, q1, samples=samples, payload_kg=payload,
+                                          limits=limits, vmax=vmax / 1e6, amax=amax / 1e12)
+        lim = np.asarray(timed["limits"], dtype=float)
+
+        def _worst_rms(rep):
+            # the same aggregation `move_thermal` uses: mean square per joint over the move, root,
+            # then the worst joint - so the two sections cannot quote different numbers for one move
+            ts = np.array([x["t"] for x in rep["samples"]], dtype=float)
+            taus = np.array([x["torque"] for x in rep["samples"]], dtype=float)
+            u2 = _u2_profile(taus, lim)
+            span = float(ts[-1] - ts[0])
+            mean_sq = np.trapz(u2, ts, axis=0) / span if span > 0 else np.mean(u2, axis=0)
+            return float(np.max(np.sqrt(mean_sq)))
+
+        rms_timed = _worst_rms(timed)
+        rms_held = _worst_rms(held)
+        u2_timed = rms_timed ** 2
+        u2_held = rms_held ** 2
+        peak = float(np.max(np.abs(np.array([x["torque"] for x in timed["samples"]], dtype=float))
+                            / lim))
+        rows.append({"payload_kg": payload, "rms_timed": u2_timed ** 0.5,
+                     "rms_held": u2_held ** 0.5, "peak_timed": peak,
+                     "duty_timed": 1.0 / u2_timed, "duty_floor": 1.0 / u2_held,
+                     "settled_k": u2_timed * RATED_RISE_K})
+    return rows
+
+
+def duty_floor_markdown(rows) -> str:
+    import textwrap
+    out = ["| payload | RMS at the timed move | peak | duty it allows | RMS holding it still | the duty that floor allows | what slowing the move buys |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
+    for r in rows:
+        gain = r["duty_floor"] / r["duty_timed"]
+        out.append("| %.1f kg | %.0f%% | %.0f%% | %.2f | %.0f%% | %.2f | %s |" % (
+            r["payload_kg"], 100.0 * r["rms_timed"], 100.0 * r["peak_timed"], r["duty_timed"],
+            100.0 * r["rms_held"], r["duty_floor"],
+            "%.1fx" % gain if gain > 1.05 else "nothing"))
+    out.append("")
+    first, last = rows[0], rows[-1]
+    out.append(textwrap.fill(
+        "The first row is the control: at no payload the timed move's RMS is %.0f%%, which is the "
+        "thermal section's own number for this move, and it allows a duty of %.2f - the move is not "
+        "the problem. Slowing the move helps only where the acceleration is what breaks the limit. It "
+        "is not, at any payload in this table: holding the arm and its load still is %.0f%% of the "
+        "joint limit at no payload and %.0f%% at %.1f kg, so the duty a very slow move allows is "
+        "%.2f at %.1f kg against %.2f for the timed one - the planner can buy %.1f times the duty by "
+        "making the move infinitely slow, and no more. That is the thermal limit the dynamics cannot "
+        "have: a payload the arm can only just hold has no duty cycle that makes it continuous, "
+        "because the torque is the weight and the weight does not care how fast the arm moves." % (
+            first["rms_timed"] * 100.0, first["duty_timed"], first["rms_held"] * 100.0,
+            last["rms_held"] * 100.0, last["payload_kg"], last["duty_floor"], last["payload_kg"],
+            last["duty_timed"], last["duty_floor"] / last["duty_timed"]), width=92))
+    return "\n".join(out)
+
+
 def move_thermal(q0, q1, samples=101, payload_kg=0.0, limits=None, duties=DUTIES,
                  tau_thermal_s=TAU_THERMAL_S, rated_rise_k=RATED_RISE_K,
                  max_rise_k=MAX_RISE_K, dt=0.02, horizons=10.0, hold_pose=None, hold_s=0.0):

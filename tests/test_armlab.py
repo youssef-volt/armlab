@@ -2289,6 +2289,44 @@ def test_the_readme_quotes_the_payload_mismatch_table():
         assert line in text, line
 
 
+def test_the_duty_floor_is_the_thermal_section_s_own_number():
+    """The control that ties the new table to the one above: at no payload the timed RMS is the same
+    number the thermal section publishes for this move, and the floor is measured, not argued."""
+    import numpy as np
+    from armlab import thermal
+    q0 = np.zeros(6)
+    q1 = np.array([0.6, -0.5, 0.7, 0.4, -0.3, 0.5])
+    rows = thermal.duty_floor_rows(q0, q1, payloads=(0.0, 1.5, 2.0))
+    assert abs(100.0 * rows[0]["rms_timed"] - 38.0) < 0.6, rows[0]["rms_timed"]
+    # the floor is below the timed RMS at every payload: gravity is not free, but it is not the move
+    assert all(r["rms_held"] < r["rms_timed"] for r in rows), [r["rms_held"] for r in rows]
+    # and at 1.5 kg and above no duty cycle reaches continuity, whatever the speed
+    assert rows[1]["duty_floor"] < 1.0 and rows[2]["duty_floor"] < 1.0, rows[1]
+
+
+def test_slowing_the_move_buys_almost_nothing():
+    import numpy as np
+    from armlab import thermal
+    q0 = np.zeros(6)
+    q1 = np.array([0.6, -0.5, 0.7, 0.4, -0.3, 0.5])
+    rows = thermal.duty_floor_rows(q0, q1, payloads=(0.0, 0.5, 1.0, 1.5, 2.0))
+    gains = [r["duty_floor"] / r["duty_timed"] for r in rows]
+    assert all(1.0 <= g < 1.25 for g in gains), gains
+
+
+def test_the_readme_quotes_the_duty_floor_table():
+    import numpy as np
+    from armlab import thermal
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    readme = open(os.path.join(root, "README.md")).read()
+    q0 = np.zeros(6)
+    q1 = np.array([0.6, -0.5, 0.7, 0.4, -0.3, 0.5])
+    md = thermal.duty_floor_markdown(thermal.duty_floor_rows(q0, q1))
+    for line in md.splitlines():
+        if line.startswith("|"):
+            assert line in readme, line
+
+
 def test_the_demo_page_is_the_one_build_demo_writes():
     # build_demo reads results/bench.json, and that file has the wall-clock numbers stripped, so a
     # placeholder filled from one of them fails the build rather than printing a stale page. This is

@@ -184,6 +184,16 @@ def cmd_thermal(args):
             print("")
             print(thermal.park_tasks_markdown(t) if "tasks" in t else thermal.park_travel_markdown(t))
         return rep
+    if args.duty_floor:
+        rows = thermal.duty_floor_rows(q0, q1,
+                                       payloads=tuple(args.duty_payloads) if args.duty_payloads
+                                       else (0.0, 0.5, 1.0, 1.5, 2.0),
+                                       samples=args.samples)
+        if args.json:
+            print(json.dumps(rows, indent=1))
+            return rows
+        print(thermal.duty_floor_markdown(rows))
+        return rows
     if args.hold_table:
         hold = args.hold_pose if args.hold_pose is not None else [0.0] * 6
         rep = thermal.hold_table(q0, q1, hold,
@@ -789,6 +799,10 @@ def main(argv=None):
                          "engaged and carries its share of the gravity torque")
     th.add_argument("--park", action="store_true",
                     help="where to leave the arm standing, if the winding's heat is what you save")
+    th.add_argument("--duty-floor", action="store_true",
+                    help="whether slowing the move can buy a duty cycle at all, and where the floor is")
+    th.add_argument("--duty-payloads", type=float, nargs="+", default=None,
+                    help="payloads to sweep for --duty-floor, kg")
     th.add_argument("--hold-table", action="store_true",
                     help="the same move with a dwell between repetitions, which is the hot part")
     th.add_argument("--hold-pose", type=float, nargs=6, default=None,
