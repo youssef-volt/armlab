@@ -1537,7 +1537,7 @@ speed - and the park search above is the pose half of that.
   tubes on the capsule radii give 361 Hz for the upper arm against the joint's 11.4, and
   0.0036 mm of droop at the tool against the compliance's 3.76, so the joint is the spring and
   the omission is bounded - the link's own bending is not in the arm's mode
-  assembly either, and neither is the tool's compliance; the coupling is (the section below computes
+  assembly either, the coupling is (the section below computes
   the arm's own modes as a flexible-joint chain, and they are not the per-joint numbers: 30.72 Hz on
   its own is 71.80 Hz in the arm). The belt is in now (`belt_stiffness_nm_per_rad`, `belt_rows`, the section below), as a sweep rather than a value because no belt is specified here: EA from 20 to 500 kN on 15 to 40 mm pulleys is 18 to 3200 N m/rad, which is 24% to 98% of the compliance against the joint's assumed 1000 - so on any real belt the joint's spring is the second spring, and the 50:1 mode is 2.0 to 13.3 Hz rather than 15.2. Its span mode is in now (`belt_span_hz`, `belt_span_rows`, the section below): a span is a string, and from a slack 30 N to the 480 N the joint's rated torque gives through a 25 mm pulley its mode runs 49 to 392 Hz, which is 4 to 34 times the joint's 11.4 Hz - so a tensioned belt is a spring and the section above is the whole story, while a slack one is where the string mode gets within a factor of four. The tension is supplied rather than set by an installation, and a belt's own damping is not here.
 - **The numeric solver is mine.** Its 56% is a statement about this implementation with a zero seed,
@@ -2684,7 +2684,9 @@ two a designer can change by choosing a different gripper. As a dynamic term it 
 round: the same row resonates at 36 Hz, above the joint's 11.4 Hz and below the 361 Hz the upper arm's
 bending gives, so a soft tool is a mode between the joint spring and the structure - and it is the only
 mode in this file a gripper choice moves by a factor of a hundred. Whether that mode matters is a
-question about the loop's bandwidth, which is a section of its own.
+question about the loop's bandwidth, which is a section of its own. And the mode quoted there is
+the tool with its flange held fixed, which is not a frequency this arm has: the section after the
+arm's own modes puts the tool on the arm.
 
 
 ## The arm's own modes, which are not the joints' modes one at a time
@@ -2737,6 +2739,68 @@ are not reported: they are the distal links swinging about their own axes with e
 undeflected, which is a free motion of a serial arm and is what the controller and gravity are for.
 The pose matters, since the inertia matrix is a function of it; the design move's start is used
 because it is the pose the other tables in this file use.
+
+
+## The tool on the arm, which is where its mode actually sits
+
+The compliance section gives the tool a mode of `sqrt(k / J)` and the arm's own modes give the arm six
+frequencies, and neither is the number a loop has to avoid. The tool's mode is computed with the flange
+held fixed. The flange is the sixth link: it is on the far side of joint 6's spring, it has the wrist's
+inertia behind it, and it gives way. The two springs are in series, so the tool's mode on the arm is
+always lower than the tool's mode on its own, and how much lower is the arm.
+
+The assembly is the same one the section above solves - the arm's flexible-joint chain - with one more
+coordinate hung off the last link on the tool's own spring. The control is the same chain with no tool:
+its six frequencies have to come back unchanged.
+
+```bash
+python3 -c "from armlab import bench; print(bench.tool_mode_markdown(bench.tool_mode_rows()))"
+```
+```
+| the tool's inertia | the mount's stiffness | the tool's mode on its own | the same tool on the arm | the arm pulls it by | the arm's own third mode |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.25 g m2 | 1e+03 N m/rad | 142.35 Hz | 100.75 Hz | -29.2% | 71.80 Hz |
+| 1.25 g m2 | 1e+04 N m/rad | 450.16 Hz | 135.35 Hz | -69.9% | 71.80 Hz |
+| 1.25 g m2 | 1e+05 N m/rad | 1423.53 Hz | 141.11 Hz | -90.1% | 71.80 Hz |
+| 1.25 g m2 | 1e+06 N m/rad | 4501.58 Hz | 141.73 Hz | -96.9% | 71.80 Hz |
+| 5.00 g m2 | 1e+03 N m/rad | 71.18 Hz | 50.81 Hz | -28.6% | 71.80 Hz |
+| 5.00 g m2 | 1e+04 N m/rad | 225.08 Hz | 68.45 Hz | -69.6% | 71.80 Hz |
+| 5.00 g m2 | 1e+05 N m/rad | 711.76 Hz | 71.42 Hz | -90.0% | 71.80 Hz |
+| 5.00 g m2 | 1e+06 N m/rad | 2250.79 Hz | 71.74 Hz | -96.8% | 71.80 Hz |
+| 20.00 g m2 | 1e+03 N m/rad | 35.59 Hz | 26.15 Hz | -26.5% | 71.80 Hz |
+| 20.00 g m2 | 1e+04 N m/rad | 112.54 Hz | 35.25 Hz | -68.7% | 71.80 Hz |
+| 20.00 g m2 | 1e+05 N m/rad | 355.88 Hz | 36.79 Hz | -89.7% | 71.80 Hz |
+| 20.00 g m2 | 1e+06 N m/rad | 1125.40 Hz | 36.95 Hz | -96.7% | 71.80 Hz |
+
+The third column is the compliance section's number and the fourth is the arm's, and they
+are not the same number: on its own the tool's mode has the flange held fixed, and the
+flange is joint 6's spring with the wrist's inertia behind it, so the two springs are in
+series and the arm always pulls the mode down. The heaviest tool on the softest mount is
+35.59 Hz on its own and 26.15 Hz on the arm, 27% lower. The stiff end is where it matters
+most, because the table above reads as though a stiff tool has no mode to worry about: the
+heaviest tool on 1e+06 N m/rad is 1125.40 Hz alone and 36.95 Hz on the arm, and the lightest
+is 4501.58 alone against 141.73 Hz. A mount above about 1e5 N m/rad buys almost nothing,
+because what limits the mode from there on is the flange, not the gripper - which is the one
+thing in this file a gripper choice cannot fix. So the honest statement of the compliance
+section's dynamic half is a ceiling, not a mode: 26 to 142 Hz over the whole sweep, whatever
+the mount, and the heaviest tool sits at 26.15 Hz, between the arm's own first mode at 11.41
+and its third at 71.80 Hz.
+```
+
+The stiff end is the correction. The compliance table's stiffest rows give the tool a mode of 1125 to
+4502 Hz, which reads as out of the way, and on the arm the same tools sit at 37 to 142 Hz. A mount
+above about 1e5 N m/rad buys almost nothing - the heaviest tool goes from 36.79 to 36.95 Hz for ten
+times the mount stiffness - because from there on it is the flange that limits the mode and not the
+gripper, and the flange is not something a tool choice changes. The soft end is the smaller correction
+but it is the one with a consequence: the heaviest tool at 1000 N m/rad is 35.59 Hz on its own and
+26.15 Hz on the arm, which puts it between the arm's own first mode at 11.41 Hz and its third at 71.80
+Hz, in a band the per-joint tables in this file do not fill.
+
+What it does not do. This is still the linear eigenproblem at one pose, so the tool is a rigid body on
+a linear spring and a real gripper's backlash, its own damping and the friction in a tool changer are
+not here. The tool is taken as a mass at a lever from the flange, which is the same idealisation the
+compliance section makes, so the two are comparable and neither is a measurement. The pose is the
+design move's start, as everywhere else in this file.
 
 
 ## Reproduce it

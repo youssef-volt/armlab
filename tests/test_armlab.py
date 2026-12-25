@@ -440,6 +440,51 @@ def test_the_readme_quotes_the_arm_mode_table():
             assert line in text, line
 
 
+def test_the_arm_with_no_tool_is_the_arm_s_own_modes():
+    """The control: a tool of zero inertia has to leave the six frequencies exactly where they were."""
+    import numpy as np
+    q0 = np.asarray(bench.SENSITIVITY_MOVE[0], dtype=float)
+    link = dynamics.inertia_matrix(q0)
+    base = bench._flexible_joint_modes(link, 0.25, 1000.0)
+    none = bench._flexible_joint_modes(link, 0.25, 1000.0, tool_kgm2=0.0,
+                                       tool_stiffness_nm_per_rad=1.0e6)
+    assert len(base) == 6 and len(none) == 6, (len(base), len(none))
+    assert all(abs(a - b) < 1e-12 for a, b in zip(base, none)), (base, none)
+    rows = bench.tool_mode_rows()
+    assert all(abs(r["first_hz"] - base[0]) < 1e-12 and abs(r["third_hz"] - base[2]) < 1e-12
+               for r in rows), rows
+
+
+def test_the_tool_on_the_arm_is_always_below_the_tool_on_its_own():
+    rows = bench.tool_mode_rows()
+    assert len(rows) == len(bench.TOOL_INERTIAS_KGM2) * len(bench.TOOL_STIFFNESS), rows
+    for r in rows:
+        assert r["tool_hz"] < r["alone_hz"], r
+        assert r["pulled_pct"] < 0.0, r
+        assert r["alone_hz"] > 0.0 and r["tool_hz"] > 0.0, r
+
+
+def test_a_stiff_mount_stops_buying_anything_because_the_flange_limits_it():
+    rows = bench.tool_mode_rows()
+    heaviest = max(r["tool_kgm2"] for r in rows)
+    stiff = sorted([r for r in rows if r["tool_kgm2"] == heaviest],
+                   key=lambda r: r["mount_nm_per_rad"])
+    assert len(stiff) >= 2, stiff
+    assert abs(stiff[-1]["tool_hz"] / stiff[-2]["tool_hz"] - 1.0) < 0.01, stiff[-2:]
+    light = [r for r in rows if r["tool_kgm2"] == min(x["tool_kgm2"] for x in rows)
+             and r["mount_nm_per_rad"] == stiff[-1]["mount_nm_per_rad"]][0]
+    ratio = light["tool_hz"] / stiff[-1]["tool_hz"]
+    assert 3.6 < ratio < 4.2, (ratio, light, stiff[-1])
+
+
+def test_the_readme_quotes_the_tool_mode_table():
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "README.md")).read()
+    for line in bench.tool_mode_markdown(bench.tool_mode_rows()).splitlines():
+        if line.startswith("|"):
+            assert line in text, line
+
+
 def test_a_link_is_a_tube_and_its_second_moment_is_pi_over_four_ro_fourth_minus_ri_fourth():
     got = bench.link_second_moment_m4(0.045, 0.002)
     want = math.pi / 4.0 * (0.045 ** 4 - 0.043 ** 4)

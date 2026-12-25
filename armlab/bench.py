@@ -1591,7 +1591,8 @@ ARM_MODE_RATIOS = (10.0, 50.0, 100.0)
 
 
 def _flexible_joint_modes(link_inertia, motor_kgm2: float, stiffness_nm_per_rad: float,
-                          diagonal_only: bool = False):
+                          diagonal_only: bool = False, tool_kgm2: float = 0.0,
+                          tool_stiffness_nm_per_rad=None):
     """The flexible modes of the whole arm as a flexible-joint chain, in Hz, ascending.
 
     ``link_inertia`` is the arm's own joint-space inertia at a pose, so the assembly is
@@ -1603,12 +1604,13 @@ def _flexible_joint_modes(link_inertia, motor_kgm2: float, stiffness_nm_per_rad:
     """
     n = link_inertia.shape[0]
     m = n - 1
-    size = m + n
+    has_tool = tool_kgm2 > 0.0 and tool_stiffness_nm_per_rad
+    size = m + n + (1 if has_tool else 0)
     M = np.zeros((size, size))
     K = np.zeros((size, size))
     for i in range(m):
         M[i, i] = motor_kgm2
-    M[m:, m:] = np.diag(np.diag(link_inertia)) if diagonal_only else link_inertia
+    M[m:m + n, m:m + n] = np.diag(np.diag(link_inertia)) if diagonal_only else link_inertia
     for i in range(n):
         K[m + i, m + i] += stiffness_nm_per_rad
         if i == 0:
@@ -1616,6 +1618,16 @@ def _flexible_joint_modes(link_inertia, motor_kgm2: float, stiffness_nm_per_rad:
         K[i - 1, i - 1] += stiffness_nm_per_rad
         K[i - 1, m + i] -= stiffness_nm_per_rad
         K[m + i, i - 1] -= stiffness_nm_per_rad
+    if has_tool:
+        #: the tool is one more coordinate on the far side of its own mount, hung off the last link:
+        #: the flange is the last link's coordinate and the tool's stiffness ties the two together.
+        tool = size - 1
+        flange = m + n - 1
+        M[tool, tool] = tool_kgm2
+        K[tool, tool] += tool_stiffness_nm_per_rad
+        K[flange, flange] += tool_stiffness_nm_per_rad
+        K[tool, flange] -= tool_stiffness_nm_per_rad
+        K[flange, tool] -= tool_stiffness_nm_per_rad
     w2 = np.sort(np.real(np.linalg.eigvals(np.linalg.solve(M, K))))
     hz = np.sqrt(np.maximum(w2, 0.0)) / (2.0 * math.pi)
     # the rigid-body modes come out at machine zero; they are the five free joints
@@ -1648,6 +1660,90 @@ def arm_mode_rows(move=None, stiffness_nm_per_rad: float = 1000.0, ratio: float 
                      "shift_pct": 100.0 * (float(f) / float(d) - 1.0),
                      "ratio": ratio, "motor_kgm2": motor})
     return rows
+
+
+#: the tool the compliance section sweeps, as an inertia about the flange axis: the same 0.5 kg on the
+#: same three arms, since a mass at a lever is the inertia the chain wants.
+TOOL_INERTIAS_KGM2 = tuple(TOOL_MASS_KG * L ** 2 for L in TOOL_LENGTHS_M)
+
+
+def tool_mode_rows(move=None, stiffness_nm_per_rad: float = 1000.0, ratio: float = 50.0,
+                   rotor_kgm2: float = 1e-4, inertias=TOOL_INERTIAS_KGM2,
+                   mounts=TOOL_STIFFNESS) -> list:
+    """The tool's mode in the arm, against the tool's mode on its own.
+
+    The Limits say the tool's compliance is not in the arm's mode assembly, and the compliance section
+    gives the tool a mode of ``sqrt(k / J)`` with the flange held fixed. That is the tool on its own,
+    not the tool on this arm: the flange is the sixth link, it is on the far side of joint 6's spring,
+    and it gives way. The chain is the same eigenvalue problem as the arm's own modes with one more
+    coordinate hung off the last link, so the two numbers are comparable and the difference is the arm.
+
+    The control is the arm with no tool: its own modes have to come back unchanged.
+    """
+    if move is None:
+        move = SENSITIVITY_MOVE
+    q0 = np.asarray(move[0], dtype=float)
+    link = dynamics.inertia_matrix(q0)
+    motor = ratio * ratio * rotor_kgm2
+    base = _flexible_joint_modes(link, motor, stiffness_nm_per_rad)
+    rows = []
+    for j_tool in inertias:
+        for mount in mounts:
+            modes = _flexible_joint_modes(link, motor, stiffness_nm_per_rad,
+                                          tool_kgm2=j_tool,
+                                          tool_stiffness_nm_per_rad=mount)
+            #: the tool's mode is the one the arm did not have: every frequency in the base set is
+            #: still there, so the new one is the frequency with no partner.
+            new_mode = min((m for m in modes if not any(abs(m / b - 1.0) < 1e-6 for b in base)),
+                           default=float("nan"))
+            alone = math.sqrt(mount / j_tool) / (2.0 * math.pi)
+            rows.append({"tool_kgm2": j_tool, "mount_nm_per_rad": mount,
+                         "tool_hz": float(new_mode), "alone_hz": alone,
+                         "first_hz": float(base[0]), "third_hz": float(base[2]),
+                         "flange_kgm2": float(np.diag(link)[-1]),
+                         "pulled_pct": 100.0 * (float(new_mode) / alone - 1.0)})
+    return rows
+
+
+def tool_mode_markdown(rows) -> str:
+    import textwrap
+    out = ["| the tool's inertia | the mount's stiffness | the tool's mode on its own | the same tool on "
+           "the arm | the arm pulls it by | the arm's own third mode |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.2f g m2 | %.0e N m/rad | %.2f Hz | %.2f Hz | %+.1f%% | %.2f Hz |" % (
+            1000.0 * r["tool_kgm2"], r["mount_nm_per_rad"], r["alone_hz"], r["tool_hz"],
+            r["pulled_pct"], r["third_hz"]))
+    out.append("")
+    heaviest = max(rows, key=lambda r: r["tool_kgm2"])
+    lightest = min(rows, key=lambda r: r["tool_kgm2"])
+    stiffest = max(x["mount_nm_per_rad"] for x in rows)
+    softest = [r for r in rows if r["tool_kgm2"] == heaviest["tool_kgm2"]
+               and r["mount_nm_per_rad"] == min(x["mount_nm_per_rad"] for x in rows)][0]
+    heavy_stiff = [r for r in rows if r["tool_kgm2"] == heaviest["tool_kgm2"]
+                   and r["mount_nm_per_rad"] == stiffest][0]
+    light_stiff = [r for r in rows if r["tool_kgm2"] == lightest["tool_kgm2"]
+                   and r["mount_nm_per_rad"] == stiffest][0]
+    out.append(textwrap.fill(
+        "The third column is the compliance section's number and the fourth is the arm's, and they are "
+        "not the same number: on its own the tool's mode has the flange held fixed, and the flange is "
+        "joint 6's spring with the wrist's inertia behind it, so the two springs are in series and the "
+        "arm always pulls the mode down. The heaviest tool on the softest mount is %.2f Hz on its own "
+        "and %.2f Hz on the arm, %.0f%% lower. The stiff end is where it matters most, because the "
+        "table above reads as though a stiff tool has no mode to worry about: the heaviest tool on "
+        "%.0e N m/rad is %.2f Hz alone and %.2f Hz on the arm, and the lightest is %.2f alone against "
+        "%.2f Hz. A mount above about 1e5 N m/rad buys almost nothing, because what limits the mode "
+        "from there on is the flange, not the gripper - which is the one thing in this file a gripper "
+        "choice cannot fix. So the honest statement of the compliance section's dynamic half is a "
+        "ceiling, not a mode: %.0f to %.0f Hz over the whole sweep, whatever the mount, and the "
+        "heaviest tool sits at %.2f Hz, between the arm's own first mode at %.2f and its third at "
+        "%.2f Hz." % (
+            softest["alone_hz"], softest["tool_hz"], -softest["pulled_pct"],
+            stiffest, heavy_stiff["alone_hz"], heavy_stiff["tool_hz"],
+            light_stiff["alone_hz"], light_stiff["tool_hz"],
+            softest["tool_hz"], light_stiff["tool_hz"],
+            softest["tool_hz"], softest["first_hz"], softest["third_hz"]), width=92))
+    return "\n".join(out)
 
 
 def arm_mode_markdown(rows) -> str:
