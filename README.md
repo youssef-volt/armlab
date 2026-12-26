@@ -2921,6 +2921,6 @@ tools/                     figure, animation, demo and screenshot generators, pa
 
 ## Licence
 
-Code licence: not chosen yet. Until one is added, the code is not licensed for reuse. Nothing in
+Code licence: MIT, see [LICENSE](LICENSE). Nothing in
 this repository is derived from third-party data or code: the geometry is textbook, the numbers are
 produced by the code in it.
