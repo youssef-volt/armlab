@@ -2,6 +2,7 @@
 
 <p align="center">
   <img src="docs/hero.svg" alt="armlab: a six-axis arm with a spherical wrist, solved in closed form and checked against forward kinematics" width="100%">
+  <img alt="code licence" src="https://img.shields.io/badge/code%20licence-MIT-1f6f43?style=flat-square">
 </p>
 
 <p align="center">
