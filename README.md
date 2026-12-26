@@ -3,6 +3,7 @@
 <p align="center">
   <img src="docs/hero.svg" alt="armlab: a six-axis arm with a spherical wrist, solved in closed form and checked against forward kinematics" width="100%">
   <img alt="code licence" src="https://img.shields.io/badge/code%20licence-MIT-1f6f43?style=flat-square">
+  <img alt="ci" src="https://github.com/youssef-volt/armlab/actions/workflows/ci.yml/badge.svg">
 </p>
 
 <p align="center">
@@ -2880,17 +2881,22 @@ every number rather than replaying a saved file.
 
 The benchmark takes about 25 seconds and needs numpy and matplotlib, nothing else. `make_figures.py` now spends about 35 seconds of its run on the stroke sweep, which is the one figure that is a computation rather than a redraw. `armlab gearbox` spends about 30 seconds on its bisections, which is what it costs to price the rotor's inertia and the mesh's efficiency separately instead of quoting one number for both.
 
-Three things in that list are this machine's and not the code's: `closed form per solve`, `numeric per
-solve` and `Levenberg-Marquardt per solve` in `results/bench.md` are measured timings, and step 1
-rewrites them with your numbers and leaves your tree dirty. The fourth used to be the ratio between
-two of them, committed as a number to the nearest five - and a fresh clone on a loaded machine moved
-it from 35x to 30x, which is a claim the generator cannot keep. It is committed as a band now
-(`speedup_band`: over 10x, over 100x or under 10x), which is the part of it that does not move, and
-the exact milliseconds stay in the run's own output. That is the whole of it: every other field
-of `bench.json` is deterministic, and step 5 rebuilds all thirteen figures and the animation
-byte for byte, which was checked by running it in a fresh clone. The Limits section already says
-the timing is one machine, one run; the ratio between the two solvers is the part that means
-something.
+Nothing committed here is a wall-clock measurement. Step 1 prints `closed form per solve`, `numeric
+per solve` and `Levenberg-Marquardt per solve` in your own milliseconds, and drops all three before
+`results/bench.json` and `results/bench.md` are written, so the tree stays clean and the file a fresh
+clone has to reproduce contains only numbers the code can produce again. The ratio between the two
+solvers is committed as a band (`speedup_band`: over 10x, over 100x or under 10x) rather than a
+number: a committed 35x moved to 30x between two runs of the same code on the same machine, so the
+exact figure was a claim the generator could not keep. Every field of `bench.json` is deterministic
+now, and step 5 rebuilds all thirteen figures and the animation byte for byte. The Limits section
+still says the milliseconds in the run's own output are one machine, one run; the band is the part
+that means something.
+
+`.github/workflows/ci.yml` is what holds this to the text: six jobs run the suite as its six slices,
+one runs the parity check under node, and one runs the writing steps of the block above and then
+requires `git status` empty. The screenshot is the single exception - it needs the runner's Chrome and
+a PNG's bytes move with the browser version - so CI requires the capture to succeed and produce a PNG
+over 50 kB rather than comparing it.
 
 ## Layout
 

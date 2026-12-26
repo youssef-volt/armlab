@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "numpy==2.2.6" "matplotlib==3.10.9"
+      # the suite takes about twelve minutes whole, so it runs as the six slices the runner in
+      # tests/test_armlab.py already supports. The slices partition the suite - there is a check in
+      # the suite for that - so six green jobs here means all 207 checks ran, and a red one names
+      # which sixth failed instead of just "the suite".
+      - name: the checks, slice ${{ matrix.part }} of 6
+        run: python3 tests/test_armlab.py --part ${{ matrix.part }}/6
+
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "numpy==2.2.6" "matplotlib==3.10.9"
+      # node is on the runner image already; this runs the page's engine under it and compares the
+      # whole solution set against the Python solver
+      - name: the page's engine agrees with the solver
+        run: |
+          node --version
+          python3 tools/parity_check.py
+
+  artefacts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "numpy==2.2.6" "matplotlib==3.10.9"
+      # every command in the reproduce block that writes into results/, in the order it is written.
+      # The benchmark re-simulates; the per-solve milliseconds are stripped before the file is
+      # written, so what is committed is deterministic and this step can require it back exactly.
+      - name: regenerate every committed result, figure and page
+        run: |
+          python3 -m armlab bench
+          python3 tools/torque_scale.py
+          python3 -m armlab gearbox --write results/gearbox.json
+          python3 -m armlab motor-shape --json > results/motor_shape.json
+          python3 tools/make_figures.py
+          python3 tools/build_demo.py
+      - name: the committed artefacts are what this code produces
+        run: |
+          git status --short
+          test -z "$(git status --short)"
+      # the capture uses the runner's own Chrome, whose version moves with the image, and a PNG's
+      # bytes depend on it. So the picture is required to be produced, not byte-compared.
+      - name: the demo page still captures
+        run: |
+          python3 tools/make_screenshot.py
+          python3 -c "d=open('results/demo_screenshot.png','rb').read(); assert d[:8]==b'\x89PNG\r\n\x1a\n' and len(d)>50000, len(d); print('screenshot', len(d), 'bytes')"
+      - name: keep the regenerated artefacts, so they can be committed against this code
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regenerated-artefacts
+          path: |
+            results/
+            demo/index.html
