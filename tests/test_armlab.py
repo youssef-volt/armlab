@@ -1946,10 +1946,13 @@ def test_the_encoder_knob_leaves_the_committed_loop_numbers_alone():
     from armlab import bench, control
     rep = control.gain_sweep(*bench.SENSITIVITY_MOVE, bandwidths=(10.0, 40.0), payload_kg=1.2)
     by = {(r["bandwidth_hz"], r["law"]): r for r in rep["rows"]}
-    assert abs(by[(10.0, "pd_gravity")]["peak_tool_error_mm"] - 139.60) < 0.01
-    assert abs(by[(10.0, "computed_torque")]["peak_tool_error_mm"] - 0.08) < 0.01
-    assert abs(by[(40.0, "pd_gravity")]["peak_tool_error_mm"] - 111.31) < 0.01
-    assert abs(by[(40.0, "computed_torque")]["peak_tool_error_mm"] - 0.02) < 0.01
+    # the message carries the value that was produced, not only the one that was expected: this
+    # assertion is the one place where a machine that integrates the loop differently shows up
+    got = {(k[0], k[1]): by[k]["peak_tool_error_mm"] for k in by}
+    assert abs(by[(10.0, "pd_gravity")]["peak_tool_error_mm"] - 139.60) < 0.01, got
+    assert abs(by[(10.0, "computed_torque")]["peak_tool_error_mm"] - 0.08) < 0.01, got
+    assert abs(by[(40.0, "pd_gravity")]["peak_tool_error_mm"] - 111.31) < 0.01, got
+    assert abs(by[(40.0, "computed_torque")]["peak_tool_error_mm"] - 0.02) < 0.01, got
 
 
 def test_the_readme_quotes_the_encoder_table():
