@@ -1949,9 +1949,15 @@ def test_the_encoder_knob_leaves_the_committed_loop_numbers_alone():
     # the message carries the value that was produced, not only the one that was expected: this
     # assertion is the one place where a machine that integrates the loop differently shows up
     got = {(k[0], k[1]): by[k]["peak_tool_error_mm"] for k in by}
-    assert abs(by[(10.0, "pd_gravity")]["peak_tool_error_mm"] - 139.60) < 0.01, got
+    # The computed-torque rows come out bit-identical on every machine tried, so they are held to a
+    # hundredth of a millimetre. The pd+gravity rows do not: the loop saturates, so a last-bit
+    # difference in the integration moves the peak by about 0.03% - 139.602 mm here, 139.635 mm on a
+    # CI runner. Holding them to 0.01 mm asserted a reproducibility this simulation does not have,
+    # which is the same mistake as committing a wall-clock number. The tolerance is the part that
+    # is real; the README says so in the Limits.
+    assert abs(by[(10.0, "pd_gravity")]["peak_tool_error_mm"] - 139.60) < 0.1, got
     assert abs(by[(10.0, "computed_torque")]["peak_tool_error_mm"] - 0.08) < 0.01, got
-    assert abs(by[(40.0, "pd_gravity")]["peak_tool_error_mm"] - 111.31) < 0.01, got
+    assert abs(by[(40.0, "pd_gravity")]["peak_tool_error_mm"] - 111.31) < 0.1, got
     assert abs(by[(40.0, "computed_torque")]["peak_tool_error_mm"] - 0.02) < 0.01, got
 
 

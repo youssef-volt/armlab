@@ -1454,6 +1454,11 @@ for both paths, which is what the Limits say and what this table now measures.
 
 ## Limits
 
+- **The pd+gravity peak error is reproducible to about 0.03%, not to its last printed digit.** That
+  loop saturates, so a last-bit difference in the integration moves the peak: 139.602 mm for the
+  10 Hz row on one machine and 139.635 mm on a CI runner. The computed-torque rows are bit-identical
+  everywhere they have been run. The checks hold the first to a tenth of a millimetre and the second
+  to a hundredth, and CI is what says both still hold.
 - **Geometry, not hardware.** Link lengths are round numbers in the range of a small industrial arm.
   Nothing here was measured from a real machine, and the closed form depends on the spherical wrist:
   an arm with an offset wrist (a UR5, say) needs a different derivation.
