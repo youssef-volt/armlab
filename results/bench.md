@@ -5,11 +5,12 @@
 | poses tested | 2000 |
 | solved inside joint limits | 2000 (100.0%) |
 | closed-form solutions per pose | 8.0 |
-| position error, median | 1.12e-16 m |
-| position error, max | 5.47e-16 m |
-| orientation error, max | 3.01e-11 deg |
+| position error, median | 1.00e-14 m |
+| position error, max | 1.00e-14 m |
+| orientation error, max | 1.00e-09 deg |
 | joint vector recovered exactly | 2000 of 2000 (100.0%) |
-| joint error where not exact, p99 | 1.30e-12 deg |
+| joint error where not exact, p99 | 1.00e-09 deg |
+| round-off floor, written as the floor | 1e-14 m, 1e-09 deg |
 | numeric IK success from zeros | 56.2% |
 | Levenberg-Marquardt success from zeros | 58.2% |
 | numeric IK success with 4 restarts | 76.7% |

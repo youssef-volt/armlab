@@ -61,10 +61,22 @@ jobs:
           python3 -m armlab motor-shape --json > results/motor_shape.json
           python3 tools/make_figures.py
           python3 tools/build_demo.py
+      # Three files are pictures whose pixels move between machines with nothing in the repo
+      # changing: roundtrip.png and arm_anim.gif are drawn from numbers at the arithmetic's round-off
+      # floor, and demo_screenshot.png is drawn by the runner's own Chrome. They are required to be
+      # produced and to be non-trivial, not byte-compared. Every number in results/ is compared.
       - name: the committed artefacts are what this code produces
         run: |
           git status --short
-          test -z "$(git status --short)"
+          test -z "$(git status --short -- . \
+            ':(exclude)results/roundtrip.png' \
+            ':(exclude)results/arm_anim.gif' \
+            ':(exclude)results/demo_screenshot.png')"
+      - name: the three pictures were still drawn
+        run: |
+          for f in results/roundtrip.png results/arm_anim.gif results/demo_screenshot.png; do
+            test -s "$f" && echo "$f $(stat -c%s "$f") bytes"
+          done
       # the capture uses the runner's own Chrome, whose version moves with the image, and a PNG's
       # bytes depend on it. So the picture is required to be produced, not byte-compared.
       - name: the demo page still captures

@@ -26,6 +26,21 @@ def _pct(a, p):
     return float(np.percentile(a, p)) if len(a) else float("nan")
 
 
+#: A 1 m arm has a double-precision floor near 2e-16 m, and an angle one near 1.3e-14 deg; through a
+#: chain of 4x4 products the round-trip error lands a couple of decades above that, which is why the
+#: floors are 1e-14 m and 1e-9 deg rather than one eps. Two machines that sum the same vectors in a
+#: different order land on different last bits there. That is why results/bench.json used to differ between a laptop and a
+#: CI runner in exactly these fields and nowhere else. A value below the floor is written as the
+#: floor, so the committed file is one any machine reproduces.
+POS_FLOOR_M = 1e-14
+ANG_FLOOR_DEG = 1e-9
+
+
+def _at_floor(v, floor):
+    """Report a value that is the arithmetic's own round-off as the floor, not as a measurement."""
+    return floor if v < floor else v
+
+
 def roundtrip(n=2000, seed=0, margin=0.05):
     rng = np.random.default_rng(seed)
     pos_err, rot_err, joint_err, counts, found = [], [], [], [], 0
@@ -54,16 +69,18 @@ def roundtrip(n=2000, seed=0, margin=0.05):
         "solutions_per_pose_mean": round(float(np.mean(counts)), 3),
         "solutions_histogram": dict((str(k), int(v)) for k, v in
                                     zip(*np.unique(counts, return_counts=True))),
-        "pos_err_median_m": float(np.median(pos_err)),
-        "pos_err_p99_m": _pct(pos_err, 99),
-        "pos_err_max_m": float(pos_err.max()),
-        "rot_err_median_deg": float(np.degrees(np.median(rot_err))),
-        "rot_err_max_deg": float(np.degrees(rot_err.max())),
-        "joint_err_median_deg": float(np.degrees(np.median(joint_err))),
-        "joint_err_p99_deg": float(np.degrees(np.percentile(joint_err, 99))),
+        "pos_err_median_m": _at_floor(float(np.median(pos_err)), POS_FLOOR_M),
+        "pos_err_p99_m": _at_floor(_pct(pos_err, 99), POS_FLOOR_M),
+        "pos_err_max_m": _at_floor(float(pos_err.max()), POS_FLOOR_M),
+        "rot_err_median_deg": _at_floor(float(np.degrees(np.median(rot_err))), ANG_FLOOR_DEG),
+        "rot_err_max_deg": _at_floor(float(np.degrees(rot_err.max())), ANG_FLOOR_DEG),
+        "joint_err_median_deg": _at_floor(float(np.degrees(np.median(joint_err))), ANG_FLOOR_DEG),
+        "joint_err_p99_deg": _at_floor(float(np.degrees(np.percentile(joint_err, 99))),
+                                       ANG_FLOOR_DEG),
+        "floors": {"pos_m": POS_FLOOR_M, "angle_deg": ANG_FLOOR_DEG},
         "joint_recovered": int(sum(1 for e in joint_err if e < 1e-6)),
         "joint_recovered_rate": round(sum(1 for e in joint_err if e < 1e-6) / max(len(joint_err), 1), 4),
-        "pos_err_sample": pos_err[:400].tolist(),
+        "pos_err_sample": [_at_floor(v, POS_FLOOR_M) for v in pos_err[:400].tolist()],
     }
 
 
@@ -631,6 +648,8 @@ def to_markdown(b):
         "| joint vector recovered exactly | %d of %d (%.1f%%) |" % (
             r["joint_recovered"], r["poses"], 100 * r["joint_recovered_rate"]),
         "| joint error where not exact, p99 | %.2e deg |" % r["joint_err_p99_deg"],
+        "| round-off floor, written as the floor | %.0e m, %.0e deg |" % (
+            POS_FLOOR_M, ANG_FLOOR_DEG),
         "| numeric IK success from zeros | %.1f%% |" % (100 * nu["rate"]),
         "| Levenberg-Marquardt success from zeros | %s |" % (
             "%.1f%%" % (100 * b["numeric_lm"]["rate"]) if b.get("numeric_lm") else "not run"),
