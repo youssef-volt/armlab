@@ -15,7 +15,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0d1117?style=flat-square&logo=python&logoColor=63e6be">
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%20only-0d1117?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-204%20passing-0d1117?style=flat-square&logoColor=63e6be">
+  <img alt="tests" src="https://img.shields.io/badge/tests-207%20passing-0d1117?style=flat-square&logoColor=63e6be">
   <img alt="demo" src="https://img.shields.io/badge/demo-no%20host%2C%20open%20the%20file-0d1117?style=flat-square">
   <img alt="licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-0d1117?style=flat-square">
 </p>
@@ -1410,6 +1410,45 @@ is below 1.0, which is the whole finding: a payload the arm can only just hold h
 makes it continuous, because the torque that breaks the limit is the weight and the weight does not
 care how fast the arm moves. What a planner can do about it is change the pose or the payload, not the
 speed - and the park search above is the pose half of that.
+
+## An offset wrist, which the closed form cannot have
+
+The Limits say the closed form depends on the spherical wrist and that an arm with an offset wrist
+needs a different derivation. This prices the assumption rather than restating it: the arm is given a
+translation along the fourth axis - the wrist axes no longer meet at a point - a pose is built from a
+known joint vector, and the closed form is asked for that pose as though nothing had changed.
+
+```bash
+python3 -c "from armlab import bench; print(bench.offset_wrist_markdown(bench.offset_wrist_rows()))"
+```
+```
+<!-- offset-wrist:start -->
+| wrist offset (mm) | poses the closed form answers | worst tool error (mm) | error / offset | `solve_numeric`'s error (mm) |
+| ---: | :---: | ---: | ---: | ---: |
+| 0 | 3/3 | 0.00 | - | 0.00 |
+| 2 | 3/3 | 2.00 | 1.000000 | 2.00 |
+| 5 | 3/3 | 5.00 | 1.000000 | 5.00 |
+| 10 | 3/3 | 10.00 | 1.000000 | 10.00 |
+| 15 | 2/3 | 15.00 | 1.000000 | 15.00 |
+| 20 | 1/3 | 20.00 | 1.000000 | 20.00 |
+
+The control is the first row: at zero offset the closed form is exact to the last digit and
+returns 8 solutions on every pose, which is what every number in this file rests on. Give
+the wrist an offset and the answer is wrong by exactly the offset - 1.000000 times it on all
+three poses at every offset where a solution exists - because the spherical solver places
+the wrist centre correctly and then puts the tool a distance `d` from where it belongs. That
+is a property of the derivation rather than of this arm: the closed form solves for the
+wrist centre, and an offset moves the tool without moving the centre.
+
+The second thing the table says is worse than a wrong answer: past 15 mm of offset the
+closed form stops answering on some poses entirely - no joint vector satisfies the pose it
+was given - so a caller that checks for `None` and a caller that does not are both wrong,
+one silently and one loudly. And the numeric path is not a way out: `solve_numeric` fits the
+same spherical model, so its answer is displaced by the same `d`, which is why its column is
+the offset to two decimals rather than zero. An offset wrist needs a different derivation
+for both paths, which is what the Limits say and what this table now measures.
+<!-- offset-wrist:end -->
+```
 
 ## Limits
 
@@ -2825,7 +2864,7 @@ python3 -m armlab urdf --friction 0.02 --friction-viscous 0.01 --out arm.urdf   
 python3 -m armlab gearbox --write results/gearbox.json   # what a gearbox costs the same move
 python3 -m armlab track          # the same move with a closed loop, tool error in mm
 python3 -m armlab motor-shape --json > results/motor_shape.json   # the motor curve's shape
-python3 tests/test_armlab.py     # 204 tests, no pytest needed
+python3 tests/test_armlab.py     # 207 tests, no pytest needed
 python3 tests/test_armlab.py --part 2/6   # one slice; any n works, so pick n to fit your window
 python3 tools/parity_check.py    # browser engine against the Python solver (needs node)
 python3 tools/make_figures.py    # rebuild every figure and the animation from results/

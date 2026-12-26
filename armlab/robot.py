@@ -52,8 +52,14 @@ def tz(d):
     return T
 
 
-def frames(q):
-    """Every frame from the base to the tool flange, plus the wrist centre frame."""
+def frames(q, wrist_offset_m: float = 0.0):
+    """Every frame from the base to the tool flange, plus the wrist centre frame.
+
+    ``wrist_offset_m`` is the one number the spherical closed form cannot have: a translation along
+    the fourth axis' own x between the wrist centre and the roll joint, which is what an offset wrist
+    (a UR5, say) has and this arm does not. At zero - the default, and what every published number
+    here was computed with - the three wrist axes meet at a point and the closed form is exact.
+    """
     q = np.asarray(q, dtype=float)
     T = np.eye(4)
     out = [T.copy()]
@@ -64,16 +70,19 @@ def frames(q):
     T = T @ ry(q[2]); out.append(T.copy())
     T = T @ tx(L3); out.append(T.copy())
     wrist = T.copy()               # origin of frame 3: the wrist centre
-    T = T @ rz(q[3]); out.append(T.copy())
+    T = T @ rz(q[3])
+    if wrist_offset_m:
+        T = T @ tx(wrist_offset_m)
+    out.append(T.copy())
     T = T @ ry(q[4]); out.append(T.copy())
     T = T @ rz(q[5]); out.append(T.copy())
     T = T @ tz(L6); out.append(T.copy())
     return out, wrist
 
 
-def forward(q):
+def forward(q, wrist_offset_m: float = 0.0):
     """Tool flange pose for joint angles q."""
-    out, _ = frames(q)
+    out, _ = frames(q, wrist_offset_m)
     return out[-1]
 
 

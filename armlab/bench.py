@@ -1449,6 +1449,89 @@ TOOL_STIFFNESS = (1.0e3, 1.0e4, 1.0e5, 1.0e6)
 GRAVITY_M_S2 = 9.81
 
 
+#: the wrist offsets the section sweeps, m: the distance along the fourth axis between the wrist
+#: centre and the roll joint, which is what an offset wrist has and this arm does not
+WRIST_OFFSETS_M = (0.0, 0.002, 0.005, 0.010, 0.015, 0.020)
+
+#: three poses to run each offset on, so a single unlucky configuration cannot carry the table
+OFFSET_WRIST_POSES = (
+    (0.3, -0.4, 0.5, 0.2, -0.3, 0.4),
+    (0.0, 0.2, -0.6, 0.1, 0.5, -0.2),
+    (-0.5, 0.3, 0.4, -0.2, 0.6, 0.1),
+)
+
+
+def offset_wrist_rows(offsets=WRIST_OFFSETS_M, poses=OFFSET_WRIST_POSES) -> list:
+    """What the spherical closed form is worth on an arm whose wrist axes do not meet.
+
+    The Limits say the closed form depends on the spherical wrist and that an offset wrist needs a
+    different derivation. This prices the assumption instead of restating it: the arm is given an
+    offset along the fourth axis, a pose is built from a known joint vector, and the closed form is
+    asked for that pose as though the wrist were still spherical. What comes back is a joint vector,
+    and the number is where its tool actually lands.
+    """
+    rows = []
+    for offset in offsets:
+        errors, solved, numeric = [], [], []
+        for pose in poses:
+            q = np.array(pose, dtype=float)
+            T = rb.forward(q, offset)
+            sols = ik.analytic(T)
+            solved.append(len(sols))
+            if sols:
+                errs = [float(np.linalg.norm(rb.forward(np.array(s), offset)[:3, 3] - T[:3, 3]))
+                        for s in sols]
+                errors.append(min(errs))
+            num = ik.solve_numeric(T, q + 0.1)
+            qn = np.asarray(num["q"] if isinstance(num, dict) else num, dtype=float)
+            numeric.append(float(np.linalg.norm(rb.forward(qn, offset)[:3, 3] - T[:3, 3])))
+        rows.append({"offset_mm": 1000.0 * offset,
+                     "solved_of": "%d/%d" % (sum(1 for n in solved if n), len(solved)),
+                     "solutions": min(solved),
+                     "error_mm": 1000.0 * max(errors) if errors else None,
+                     "over_offset": (max(errors) / offset) if (errors and offset > 0.0) else None,
+                     "numeric_mm": 1000.0 * max(numeric)})
+    return rows
+
+
+def offset_wrist_markdown(rows) -> str:
+    out = ["| wrist offset (mm) | poses the closed form answers | worst tool error (mm) "
+           "| error / offset | `solve_numeric`'s error (mm) |",
+           "| ---: | :---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f | %s | %s | %s | %.2f |"
+                   % (r["offset_mm"], r["solved_of"],
+                      "-" if r["error_mm"] is None else "%.2f" % r["error_mm"],
+                      "-" if r["over_offset"] is None else "%.6f" % r["over_offset"],
+                      r["numeric_mm"]))
+    out.append("")
+    import textwrap
+    first = rows[0]
+    worst = max(rows, key=lambda r: r["offset_mm"])
+    exact = [r for r in rows if r["over_offset"] is not None]
+    out.append(textwrap.fill(
+        "The control is the first row: at zero offset the closed form is exact to the last digit and "
+        "returns %d solutions on every pose, which is what every number in this file rests on. Give "
+        "the wrist an offset and the answer is wrong by exactly the offset - %.6f times it on all "
+        "three poses at every offset where a solution exists - because the spherical solver places "
+        "the wrist centre correctly and then puts the tool a distance `d` from where it belongs. That "
+        "is a property of the derivation rather than of this arm: the closed form solves for the "
+        "wrist centre, and an offset moves the tool without moving the centre."
+        % (first["solutions"], exact[1]["over_offset"] if len(exact) > 1 else 0.0), width=92))
+    out.append("")
+    out.append(textwrap.fill(
+        "The second thing the table says is worse than a wrong answer: past %.0f mm of offset the "
+        "closed form stops answering on some poses entirely - no joint vector satisfies the pose it "
+        "was given - so a caller that checks for `None` and a caller that does not are both wrong, "
+        "one silently and one loudly. And the numeric path is not a way out: `solve_numeric` fits the "
+        "same spherical model, so its answer is displaced by the same `d`, which is why its column is "
+        "the offset to two decimals rather than zero. An offset wrist needs a different derivation "
+        "for both paths, which is what the Limits say and what this table now measures."
+        % ([r for r in rows if r["solved_of"] != "3/3"][0]["offset_mm"]
+           if any(r["solved_of"] != "3/3" for r in rows) else worst["offset_mm"]), width=92))
+    return "\n".join(out)
+
+
 def tool_compliance_rows(lengths=TOOL_LENGTHS_M, stiffnesses=TOOL_STIFFNESS,
                          mass_kg: float = TOOL_MASS_KG):
     """What the tool's own compliance costs, which the Limits say is absent.

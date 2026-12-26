@@ -2443,5 +2443,38 @@ def test_the_demo_page_is_the_one_build_demo_writes():
     assert b["timing"]["speedup_band"] in page
 
 
+
+def test_the_spherical_closed_form_is_exact_with_no_offset():
+    """The control: at zero offset every pose is answered and answered exactly."""
+    from armlab import bench, ik, robot
+    for pose in bench.OFFSET_WRIST_POSES:
+        T = robot.forward(np.array(pose, dtype=float))
+        sols = ik.analytic(T)
+        assert len(sols) == 8, len(sols)
+        for s in sols:
+            assert np.linalg.norm(robot.forward(np.array(s))[:3, 3] - T[:3, 3]) < 1e-9
+
+
+def test_an_offset_wrist_is_wrong_by_exactly_the_offset():
+    """The finding: the closed form places the wrist centre and loses the tool by exactly d."""
+    from armlab import bench, ik, robot
+    for offset in (0.002, 0.005, 0.010):
+        for pose in bench.OFFSET_WRIST_POSES:
+            T = robot.forward(np.array(pose, dtype=float), offset)
+            sols = ik.analytic(T)
+            assert sols, (offset, pose)
+            errs = [np.linalg.norm(robot.forward(np.array(s), offset)[:3, 3] - T[:3, 3])
+                    for s in sols]
+            assert abs(min(errs) - offset) < 1e-9, (offset, min(errs))
+
+
+def test_the_closed_form_stops_answering_at_a_large_enough_offset():
+    """Past the threshold it returns nothing on some poses, which is a failure a caller must check."""
+    from armlab import bench, ik, robot
+    rows = bench.offset_wrist_rows()
+    assert all(r["solved_of"] == "3/3" for r in rows[:4]), [r["solved_of"] for r in rows[:4]]
+    assert any(r["solved_of"] != "3/3" for r in rows), [r["solved_of"] for r in rows]
+    assert not ik.analytic(robot.forward(np.array(bench.OFFSET_WRIST_POSES[2], dtype=float), 0.020))
+
 if __name__ == "__main__":
     main()
